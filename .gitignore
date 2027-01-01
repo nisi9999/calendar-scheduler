@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+.wrangler/
+.dev.vars
+.env
+test-results/
+.superpowers/
+# 設計書と手順書には実際の予定の例が載っているため、公開リポジトリには含めません
+docs/superpowers/
