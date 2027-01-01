@@ -13,6 +13,7 @@ import { toRange, toYmd, jstDate, addDays } from '../app/src/logic/time.js';
 const PORT = Number(process.env.PORT ?? 8788);
 const APP = fileURLToPath(new URL('../app/', import.meta.url));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const STARTED = Date.now();
 const ME = 'me@example.com';
 
 const today = toYmd(new Date());
@@ -160,6 +161,12 @@ createServer(async (request, response) => {
   if (path === '/src/config.js') {
     response.writeHead(200, headers);
     response.end(config);
+    return;
+  }
+  if (path === '/sw.js') {
+    // 公開時のコミット番号の代わりに、サーバーの起動時刻を使います。
+    response.writeHead(200, headers);
+    response.end((await readFile(join(APP, 'sw.js'), 'utf8')).replace('__VERSION__', `dev-${STARTED}`));
     return;
   }
   try {

@@ -47,8 +47,14 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
   const bind = (key, props) => h(props.tag ?? 'input', {
     ...props, tag: undefined, value: values[key], oninput: (e) => { values[key] = e.target.value; changed(); },
   });
-  const title = bind('title', { type: 'text', placeholder: '例：ジム', autocomplete: 'off', enterKeyHint: 'done' });
-  const location = bind('location', { type: 'text', autocomplete: 'off' });
+  // Enter（iPhoneの「完了」）では保存せず、キーボードを閉じるだけにします。日時を決める前の誤保存を防ぐためです。
+  const onkeydown = (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    e.target.blur();
+  };
+  const title = bind('title', { onkeydown, type: 'text', placeholder: '例：ジム', autocomplete: 'off', enterKeyHint: 'done' });
+  const location = bind('location', { onkeydown, type: 'text', autocomplete: 'off' });
   const memo = bind('memo', { tag: 'textarea', rows: 3 });
   const inputs = {
     startDate: h('input', { type: 'date', 'aria-label': '開始日' }),

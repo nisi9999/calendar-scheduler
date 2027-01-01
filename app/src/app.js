@@ -79,4 +79,7 @@ function start() {
   restoreDraft();
 }
 
+// 登録に失敗しても通常どおり使えるため、失敗は無視します。
+navigator.serviceWorker?.register('./sw.js').catch(() => {});
+
 start();
