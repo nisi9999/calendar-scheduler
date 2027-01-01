@@ -1,5 +1,5 @@
 // 画面のファイルを端末に保存し、すぐに開けるように（圏外でも開けるように）します。
-// 予定やTo Doの中身はここでは扱いません。
+// 予定・To Do・メモの中身はここでは扱いません。
 
 // 公開時にコミット番号へ自動で置き換わります。番号が変わると新しいファイルに入れ替わります。
 const VERSION = '__VERSION__';
@@ -21,6 +21,7 @@ const FILES = [
   'src/auth.js',
   'src/config.js',
   'src/data.js',
+  'src/memos.js',
   'src/scheduling.js',
   'src/settings.js',
   'src/google/api.js',
@@ -48,6 +49,7 @@ const FILES = [
   'src/ui/eventsView.js',
   'src/ui/format.js',
   'src/ui/freeView.js',
+  'src/ui/memoView.js',
   'src/ui/monthGrid.js',
   'src/ui/notice.js',
   'src/ui/settingsView.js',

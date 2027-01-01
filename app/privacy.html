@@ -12,27 +12,29 @@
 <body class="document">
   <main>
     <h1>プライバシーポリシー</h1>
-    <p>Calendar scheduler は、作者が自分で使うために作った、個人用のカレンダー・To Do アプリです。作者以外のアカウントではログインできません。</p>
+    <p>Calendar scheduler は、作者が自分で使うために作った、個人用のカレンダー・To Do・メモのアプリです。作者以外のアカウントではログインできません。</p>
 
     <h2>利用する情報と目的</h2>
     <ul>
       <li>メールアドレス：ログインした人が作者本人かどうかを確かめるために使います。</li>
       <li>Googleカレンダーの予定：予定の表示・追加・変更・削除と、空き時間を探すために使います。</li>
       <li>このアプリが作成したGoogleスプレッドシート：To Doを保存するために使います。ほかのドライブのファイルは読みません。</li>
+      <li>メモ：本人が書いたメモを、本人のNotionに保存・表示するために使います。メモ用のデータベース以外のページは読みません。</li>
     </ul>
 
     <h2>保存する場所</h2>
     <ul>
       <li>予定とTo Doは、本人のGoogleアカウントに保存します。すばやく表示するため、最後に読み込んだ内容を本人の端末にも保存します。</li>
-      <li>ログインを保つための情報（Googleの更新用トークン）だけを、Cloudflareのサーバーに保存します。予定やTo Doの中身はサーバーを通りません。</li>
+      <li>メモは、本人のNotionに保存します。メモの一覧と、まだ保存できていない内容は、本人の端末にも保存します。</li>
+      <li>ログインを保つための情報（Googleの更新用トークン）と、Notionにつなぐための情報を、Cloudflareのサーバーに保存します。メモはNotionへ届けるためにサーバーを通りますが、サーバーには保存しません。予定やTo Doの中身はサーバーを通りません。</li>
     </ul>
 
     <h2>第三者への提供</h2>
-    <p>取得した情報を、広告や分析に使ったり、販売したり、上記のGoogleとCloudflare以外の第三者に渡したりすることはありません。</p>
+    <p>取得した情報を、広告や分析に使ったり、販売したり、上記のGoogle、Cloudflare、Notion以外の第三者に渡したりすることはありません。</p>
     <p>Google APIから受け取った情報の利用は、Limited Use（限定的な使用）の要件を含む <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a> に従います。</p>
 
     <h2>情報の削除</h2>
-    <p>設定画面でログアウトすると、端末に保存した予定とTo Doの控え、サーバーのログイン情報が消えます。アプリへの許可は <a href="https://myaccount.google.com/connections">Googleアカウントの設定</a> からいつでも取り消せます。</p>
+    <p>設定画面でログアウトすると、端末に保存した予定・To Do・メモの控え、サーバーのログイン情報が消えます。アプリへの許可は <a href="https://myaccount.google.com/connections">Googleアカウントの設定</a> からいつでも取り消せます。</p>
 
     <h2>お問い合わせ</h2>
     <p><a href="https://github.com/nisi9999/calendar-scheduler/issues">GitHubのIssues</a> からご連絡ください。</p>

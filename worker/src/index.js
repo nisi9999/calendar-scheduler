@@ -1,9 +1,11 @@
 // Googleのログインを保つための小さなサーバーです（Cloudflare Workers）。
-// 役目はログインの更新だけで、予定やTo Doの中身はここを通りません。
+// 役目はログインの更新と、メモをNotionへ届ける中継（memos.js）です。予定やTo Doの中身はここを通りません。
 //
 // KV（SESSIONS）に入れるもの:
 //   state:<文字列>   … ログイン開始時の合言葉。5分で自動的に消えます。
 //   session:<64桁>   … Googleの refresh token。アプリには渡しません。
+
+import { handleMemos } from './memos.js';
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -15,8 +17,9 @@ const STATE_TTL_SECONDS = 300;
 
 export default { fetch: handle };
 
-export async function handle(request, env) {
+export async function handle(request, env, context) {
   const { pathname } = new URL(request.url);
+  if (/^\/memos(\/|$)/.test(pathname)) return withCors(await memos(request, env, context), request, env);
   switch (`${request.method} ${pathname}`) {
     case 'GET /auth/start':
       return startAuth(request, env);
@@ -103,6 +106,17 @@ async function issueToken(request, env) {
   return json(502, { error: 'google_unavailable' });
 }
 
+async function memos(request, env, context) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+  const key = sessionKey(request);
+  if (!key || !(await env.SESSIONS.get(key))) return json(401, { error: 'relogin' });
+  const work = handleMemos(request, env);
+  // アプリが途中で閉じられても、始めた書き込みは最後まで終わらせます。
+  context?.waitUntil(work);
+  const { status, body } = await work;
+  return body ? json(status, body) : new Response(null, { status });
+}
+
 async function logout(request, env) {
   const key = sessionKey(request);
   if (key) await env.SESSIONS.delete(key);
@@ -150,8 +164,8 @@ function withCors(response, request, env) {
   response.headers.set('Vary', 'Origin');
   if (request.headers.get('Origin') === env.APP_ORIGIN) {
     response.headers.set('Access-Control-Allow-Origin', env.APP_ORIGIN);
-    response.headers.set('Access-Control-Allow-Methods', 'POST');
-    response.headers.set('Access-Control-Allow-Headers', 'Authorization');
+    response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
+    response.headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     response.headers.set('Access-Control-Max-Age', '86400');
   }
   return response;

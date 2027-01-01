@@ -47,7 +47,7 @@ async function requestToken() {
   if (!hasSession()) throw new ReloginRequired();
   const response = await callWorker('/token');
   if (response.status === 401) {
-    localStorage.removeItem(SESSION_KEY);
+    expireSession();
     throw new ReloginRequired();
   }
   if (!response.ok) throw new Error('ログインの確認ができませんでした。少し待ってからお試しください');
@@ -66,9 +66,20 @@ export async function logout() {
   localStorage.removeItem(SESSION_KEY);
 }
 
-function callWorker(path) {
+/** ログインが切れたと分かったときに、この端末のセッションを消します。 */
+export function expireSession() {
+  cached = null;
+  localStorage.removeItem(SESSION_KEY);
+}
+
+/** ログイン用サーバーを、セッションを付けて呼び出します。body はJSONにして送ります。 */
+export function callWorker(path, { method = 'POST', body } = {}) {
   return fetch(WORKER_URL + path, {
-    method: 'POST',
-    headers: { Authorization: `Session ${localStorage.getItem(SESSION_KEY)}` },
+    method,
+    headers: {
+      Authorization: `Session ${localStorage.getItem(SESSION_KEY)}`,
+      ...(body && { 'Content-Type': 'application/json' }),
+    },
+    ...(body && { body: JSON.stringify(body) }),
   });
 }

@@ -6,6 +6,8 @@ import { showNotice, showError } from './ui/notice.js';
 import { mountEventsView } from './ui/eventsView.js';
 import { mountFreeView } from './ui/freeView.js';
 import { mountTodoView } from './ui/todoView.js';
+import { mountMemoView } from './ui/memoView.js';
+import { saveUnsaved } from './memos.js';
 import { mountSettingsView } from './ui/settingsView.js';
 import { mountCalendarView, focusCalendar, reloadShownRange } from './ui/calendarView.js';
 import { askTime } from './ui/timeDialog.js';
@@ -20,6 +22,7 @@ const TABS = [
   { id: 'events', label: '予定', icon: '▤', mount: mountEventsView },
   { id: 'free', label: '空き時間', icon: '◷', mount: mountFreeView },
   { id: 'todo', label: 'To Do', icon: '☑', mount: mountTodoView },
+  { id: 'memo', label: 'メモ', icon: '✎', mount: mountMemoView },
   { id: 'settings', label: '設定', icon: '⚙︎', mount: mountSettingsView },
 ];
 // しばらく離れてから戻ったときに、最新の内容を読み込み直すまでの間隔です。
@@ -154,9 +157,17 @@ async function doRefresh() {
   const failed = results.find((result) => result.status === 'rejected');
   if (failed) showError(failed.reason);
   else showNotice();
+  // メモはNotionとの通信なので、予定やTo Doの表示を待たせないよう別に進めます。
+  syncMemos();
   await whenDragEnds();
   updateAll();
   reloadButton.classList.remove('spinning');
+}
+
+/** 送れていないメモを送ってから、メモの画面が出ていれば読み直します。控えは端末に残るので、失敗はメモの画面だけで知らせます。 */
+async function syncMemos() {
+  await saveUnsaved().catch(() => {});
+  for (const screen of mounted) screen.reload?.();
 }
 
 /** 保存したあとの読み込み直しです。先に始まっていた読み込みには保存した内容が入らないため、終わるのを待ってから読みます。 */
@@ -189,8 +200,11 @@ function start() {
   onEventSaved(refreshAfterSave);
   reloadButton.addEventListener('click', refresh);
   document.addEventListener('visibilitychange', () => {
+    // 画面を離れるときは、入力が止まるのを待たずにメモを送ります。
+    if (document.visibilityState === 'hidden') saveUnsaved().catch(() => {});
     if (document.visibilityState === 'visible' && Date.now() - lastRefresh > STALE_MS) refresh();
   });
+  window.addEventListener('online', syncMemos);
   refresh();
   restoreDraft();
 }

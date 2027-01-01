@@ -6,6 +6,7 @@ import { formatDayHeader, formatTime } from './format.js';
 import { data, clearData } from '../data.js';
 import { getSettings, saveSettings } from '../settings.js';
 import { ensureTodoSheet } from '../google/sheets.js';
+import { clearMemos, unsavedCount } from '../memos.js';
 import { logout } from '../auth.js';
 
 export function mountSettingsView(container) {
@@ -28,9 +29,14 @@ export function mountSettingsView(container) {
 
   const loadedAt = h('p', { class: 'hint' });
   const askLogout = async () => {
-    if (!(await confirmDialog('ログアウトしますか？\n予定とTo Doそのものは消えません。', { ok: 'ログアウト' }))) return;
+    const count = unsavedCount();
+    const note = count
+      ? `まだNotionに保存できていないメモが${count}件あり、ログアウトすると消えます。`
+      : '予定・To Do・メモそのものは消えません。';
+    if (!(await confirmDialog(`ログアウトしますか？\n${note}`, { ok: 'ログアウト', danger: count > 0 }))) return;
     await logout();
     clearData();
+    clearMemos();
     location.reload();
   };
 

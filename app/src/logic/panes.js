@@ -1,8 +1,8 @@
 // iPadの左右2画面に、それぞれ何を出すかを決めます。
 
 export const PANES = {
-  left: ['events', 'free', 'todo', 'settings'],
-  right: ['events', 'todo'],
+  left: ['events', 'free', 'todo', 'memo', 'settings'],
+  right: ['events', 'todo', 'memo'],
 };
 const DEFAULTS = { left: 'events', right: 'todo' };
 

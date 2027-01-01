@@ -1,0 +1,230 @@
+// メモをNotionに保存するための中継です。Notionのトークンをアプリに渡さずに済むよう、ここから呼び出します。
+// 触れるのは NOTION_MEMO_SOURCE（メモ用のデータベース）のページだけです。メモの中身はここには残しません。
+//
+// メモは「1件＝1ページ、1行＝1段落」で、打った文字のまま保存します。
+
+const NOTION_API = 'https://api.notion.com/v1';
+const NOTION_VERSION = '2026-12-01';
+const MAX_CHARS = 100_000;
+const MAX_LINES = 1000;
+const MAX_LISTED = 300;
+const PER_REQUEST = 100; // Notionが1回で受け取る行数の上限です。
+const PER_TEXT = 2000; // Notionが1つの文字列として受け取る長さの上限です。
+// 無料枠では1回の呼び出しで外部に50回までしか通信できないため、変更が多いときは全体を入れ直します。
+const MAX_EDITS = 15;
+const MAX_WAIT_SECONDS = 5;
+
+class MemoError extends Error {
+  constructor(status, code, extra) {
+    super(code);
+    this.status = status;
+    this.body = { error: code, ...extra };
+  }
+}
+
+/** /memos への呼び出しを処理して、{ status, body } を返します。ログインの確認は呼び出し元で済ませてあります。 */
+export async function handleMemos(request, env) {
+  try {
+    if (!env.NOTION_TOKEN || !env.NOTION_MEMO_SOURCE) throw new MemoError(503, 'not_configured');
+    const id = new URL(request.url).pathname.match(/^\/memos(?:\/([0-9a-f-]{32,36}))?$/)?.[1];
+    const body = ['POST', 'PUT'].includes(request.method) ? await readBody(request) : null;
+    const isList = new URL(request.url).pathname === '/memos';
+    if (isList && request.method === 'GET') return { status: 200, body: { memos: await listMemos(env) } };
+    if (isList && request.method === 'POST') return { status: 200, body: await createMemo(env, body) };
+    if (id && request.method === 'GET') return { status: 200, body: await readMemo(env, id) };
+    if (id && request.method === 'PUT') return { status: 200, body: await saveMemo(env, id, body) };
+    if (id && request.method === 'DELETE') {
+      await getPage(env, id);
+      await notion(env, 'PATCH', `/pages/${id}`, { in_trash: true });
+      return { status: 204 };
+    }
+    throw new MemoError(404, 'not_found');
+  } catch (error) {
+    if (error instanceof MemoError) return { status: error.status, body: error.body };
+    return { status: 502, body: { error: 'notion_unavailable' } };
+  }
+}
+
+async function readBody(request) {
+  const body = await request.json().catch(() => null);
+  const isMemo = (value) => typeof value?.title === 'string' && typeof value.text === 'string';
+  if (!isMemo(body) || (request.method === 'PUT' && !isMemo(body.base))) throw new MemoError(400, 'bad_request');
+  if (body.text.length > MAX_CHARS || body.title.length > PER_TEXT || toLines(body.text).length > MAX_LINES) {
+    throw new MemoError(413, 'too_long');
+  }
+  return body;
+}
+
+async function listMemos(env) {
+  const memos = [];
+  let cursor;
+  do {
+    const page = await notion(env, 'POST', `/data_sources/${env.NOTION_MEMO_SOURCE}/query`, {
+      sorts: [{ timestamp: 'last_edited_time', direction: 'descending' }],
+      page_size: 100,
+      ...(cursor && { start_cursor: cursor }),
+    });
+    memos.push(...page.results.map(summary));
+    cursor = page.has_more ? page.next_cursor : null;
+  } while (cursor && memos.length < MAX_LISTED);
+  return memos;
+}
+
+async function readMemo(env, id) {
+  const [page, content] = await Promise.all([getPage(env, id), getContent(env, id)]);
+  return { ...summary(page), text: content.text, editable: content.editable };
+}
+
+async function createMemo(env, { title, text }) {
+  const lines = toLines(text);
+  const page = await notion(env, 'POST', '/pages', {
+    parent: { type: 'data_source_id', data_source_id: env.NOTION_MEMO_SOURCE },
+    properties: titleProperty(title),
+    children: lines.slice(0, PER_REQUEST).map(paragraph),
+  });
+  await reportPartial(env, page.id, () => append(env, page.id, lines.slice(PER_REQUEST), { type: 'end' }));
+  return summary(page);
+}
+
+/** base（最後に読んだ内容）から変わった分だけを書き込みます。 */
+async function saveMemo(env, id, { title, text, base }) {
+  const [page, content] = await Promise.all([getPage(env, id), getContent(env, id)]);
+  const changed = content.text !== text;
+  // 今の内容が base と違えば、Notion側でも書き換えられています。上書きせずにアプリへ知らせます。
+  if (changed && (!content.editable || content.text !== base.text)) throw new MemoError(409, 'conflict');
+
+  return reportPartial(env, id, async () => {
+    if (changed) await writeLines(env, id, content.blocks, toLines(text));
+    const renamed = title !== base.title;
+    const latest = renamed || changed
+      ? await notion(env, renamed ? 'PATCH' : 'GET', `/pages/${id}`, renamed ? { properties: titleProperty(title) } : undefined)
+      : page;
+    return summary(latest);
+  });
+}
+
+/** 書き込みの途中で失敗したときに、Notionに今ある内容を添えて知らせます。アプリは次にそこから続けます。 */
+async function reportPartial(env, id, write) {
+  try {
+    return await write();
+  } catch {
+    const current = await getContent(env, id).catch(() => null);
+    throw new MemoError(502, 'partial', { id, ...(current && { text: current.text }) });
+  }
+}
+
+async function writeLines(env, id, blocks, lines) {
+  const before = blocks.map(blockText);
+  let head = 0;
+  while (head < before.length && head < lines.length && before[head] === lines[head]) head++;
+  let tail = 0;
+  while (tail < before.length - head && tail < lines.length - head && before.at(-1 - tail) === lines.at(-1 - tail)) tail++;
+  const oldBlocks = blocks.slice(head, blocks.length - tail);
+  const newLines = lines.slice(head, lines.length - tail);
+  const shared = Math.min(oldBlocks.length, newLines.length);
+
+  if (oldBlocks.length > MAX_EDITS) {
+    await notion(env, 'PATCH', `/pages/${id}`, { erase_content: true });
+    await append(env, id, lines, { type: 'end' });
+    return;
+  }
+  // 途中で失敗しても文字が減らないよう、足すのを先に、消すのを最後にします。
+  const anchor = blocks[head + shared - 1];
+  await append(env, id, newLines.slice(shared), anchor ? after(anchor) : { type: 'start' });
+  for (let i = 0; i < shared; i++) {
+    if (blockText(oldBlocks[i]) === newLines[i]) continue;
+    await notion(env, 'PATCH', `/blocks/${oldBlocks[i].id}`, { paragraph: { rich_text: richText(newLines[i]) } });
+  }
+  for (const block of oldBlocks.slice(shared)) await notion(env, 'DELETE', `/blocks/${block.id}`);
+}
+
+async function append(env, id, lines, position) {
+  for (let from = 0; from < lines.length; from += PER_REQUEST) {
+    const { results } = await notion(env, 'PATCH', `/blocks/${id}/children`, {
+      children: lines.slice(from, from + PER_REQUEST).map(paragraph), position,
+    });
+    position = after(results.at(-1));
+  }
+}
+const after = (block) => ({ type: 'after_block', after_block: { id: block.id } });
+
+/** ページを読みます。メモ用のデータベースの外にあるものや、ゴミ箱にあるものは「無い」とみなします。 */
+async function getPage(env, id) {
+  const page = await notion(env, 'GET', `/pages/${id}`);
+  const plain = (value) => value?.replaceAll('-', '');
+  if (page.in_trash || plain(page.parent?.data_source_id) !== plain(env.NOTION_MEMO_SOURCE)) throw new MemoError(404, 'not_found');
+  return page;
+}
+
+async function getContent(env, id) {
+  const blocks = [];
+  let cursor;
+  do {
+    const query = new URLSearchParams({ page_size: PER_REQUEST, ...(cursor && { start_cursor: cursor }) });
+    const page = await notion(env, 'GET', `/blocks/${id}/children?${query}`);
+    blocks.push(...page.results);
+    cursor = page.has_more ? page.next_cursor : null;
+  } while (cursor && blocks.length < MAX_LINES);
+  const editable = !cursor && blocks.every(isPlain);
+  return { blocks, editable, text: blocks.map(editable ? blockText : readableText).join('\n') };
+}
+
+/** アプリで書き換えても何も失われない、飾りのない段落かどうかです。 */
+function isPlain({ type, has_children: hasChildren, paragraph: content }) {
+  return type === 'paragraph' && !hasChildren && (content.color ?? 'default') === 'default'
+    && content.rich_text.every((item) => item.type === 'text' && isPlainLink(item)
+      && Object.values(item.annotations ?? {}).every((value) => value === false || value === 'default'));
+}
+/** URLをそのまま書いただけのリンクは、飾りとみなしません。 */
+const isPlainLink = ({ href, plain_text: text }) => !href || href.replace(/\/$/, '') === text.replace(/\/$/, '');
+
+const plainText = (items = []) => items.map((item) => item.plain_text).join('');
+const blockText = (block) => plainText(block[block.type]?.rich_text);
+
+/** 読むだけのページで、飾りや文字以外のものを分かる形の文字にします。 */
+function readableText(block) {
+  const content = block[block.type];
+  if (!content?.rich_text) return '［文字以外の内容］';
+  const mark = { bulleted_list_item: '・', numbered_list_item: '・', to_do: content.checked ? '☑ ' : '☐ ' }[block.type] ?? '';
+  return `${mark}${plainText(content.rich_text)}${block.has_children ? '［続きあり］' : ''}`;
+}
+
+const toLines = (text) => (text === '' ? [] : text.split('\n'));
+const paragraph = (line) => ({ object: 'block', type: 'paragraph', paragraph: { rich_text: richText(line) } });
+const titleProperty = (title) => ({ title: { title: richText(title) } });
+
+function richText(text) {
+  const items = [];
+  for (let from = 0; from < text.length;) {
+    let to = Math.min(from + PER_TEXT, text.length);
+    // 絵文字などは2つの符号でできているので、その間では切りません。
+    if (to < text.length && /[\uD800-\uDBFF]/.test(text[to - 1])) to--;
+    items.push({ type: 'text', text: { content: text.slice(from, to) } });
+    from = to;
+  }
+  return items;
+}
+
+function summary(page) {
+  const title = Object.values(page.properties ?? {}).find((property) => property.type === 'title');
+  return { id: page.id, title: plainText(title?.title), editedAt: page.last_edited_time, url: page.url };
+}
+
+async function notion(env, method, path, body, retries = 2) {
+  const response = await fetch(NOTION_API + path, {
+    method,
+    headers: { Authorization: `Bearer ${env.NOTION_TOKEN}`, 'Notion-Version': NOTION_VERSION, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
+  if (response.ok) return response.json();
+  // 混み合っているときは書き込まれていないので、言われた秒数だけ待ってやり直せます。
+  const wait = Number(response.headers.get('Retry-After') ?? 1);
+  if ([429, 529].includes(response.status) && retries > 0 && wait <= MAX_WAIT_SECONDS) {
+    await new Promise((resolve) => { setTimeout(resolve, wait * 1000); });
+    return notion(env, method, path, body, retries - 1);
+  }
+  const aboutPage = /^\/(pages|blocks)\/./.test(path);
+  if (response.status === 404 && aboutPage) throw new MemoError(404, 'not_found');
+  if ([401, 403, 404].includes(response.status)) throw new MemoError(502, 'notion_access');
+  throw new MemoError(502, 'notion_unavailable');
+}

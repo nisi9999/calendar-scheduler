@@ -8,6 +8,8 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandDates } from '../app/src/logic/recurrence.js';
+import { handle } from '../worker/src/index.js';
+import { fakeNotion, paragraph, SOURCE } from './fake-notion.mjs';
 import { toRange, toYmd, jstDate, addDays } from '../app/src/logic/time.js';
 
 const PORT = Number(process.env.PORT ?? 8788);
@@ -48,6 +50,21 @@ let rows = [
 let sessionValid = true;
 let nextId = 1;
 const log = [];
+
+// メモは本物のWorkerの処理を通し、その先のNotionだけを偽物にします。
+const notion = fakeNotion();
+notion.add('太字のあるメモ', [{ type: 'paragraph', paragraph: { rich_text: [{ text: { content: '大事なこと' }, annotations: { bold: true } }] } }, { type: 'bulleted_list_item', bulleted_list_item: { rich_text: [{ text: { content: '箇条書き' } }] } }]);
+notion.add('旅行の持ち物', ['充電器', '着替え 2日分', '', '# 駅で買うもの', '- お茶'].map(paragraph));
+globalThis.fetch = notion.fetch;
+const memoEnv = { NOTION_TOKEN: 'notion-token', NOTION_MEMO_SOURCE: SOURCE, SESSIONS: { get: async () => (sessionValid ? 'dev' : null) } };
+let memoOffline = false;
+
+async function memoApi(request, url, text) {
+  if (memoOffline) return [502, { error: 'notion_unavailable' }];
+  const headers = { Authorization: `Session ${'0'.repeat(64)}` };
+  const response = await handle(new Request(url, { method: request.method, headers, body: text || undefined }), memoEnv);
+  return [response.status, response.status === 204 ? null : await response.json()];
+}
 
 /** 繰り返し予定を1回ずつに分けます。個別に変更・削除した回（exceptions）も反映します。 */
 function instances(event) {
@@ -127,8 +144,16 @@ function sheetsApi(method, url, body) {
   return [200, {}];
 }
 
-async function route(request, url, body) {
+async function route(request, url, body, text) {
   const { pathname } = url;
+  if (/^\/memos(\/|$)/.test(pathname)) return memoApi(request, url, text);
+  if (pathname === '/__dev/memo-offline') { memoOffline = url.searchParams.get('on') === '1'; return [200, { memoOffline }]; }
+  if (pathname === '/__dev/memos') return [200, [...notion.pages].map(([id, { page }]) => ({ id, title: page.properties.名前.title.map((t) => t.plain_text).join(''), trash: page.in_trash, lines: notion.lines(id) }))];
+  if (pathname === '/__dev/memo-edit') { // Notion側で書き換えたことにします。
+    const { id, text: line } = Object.fromEntries(url.searchParams);
+    await fetch(`https://api.notion.com/v1/blocks/${notion.pages.get(id).blocks[0].id}`, { method: 'PATCH', headers: { Authorization: 'Bearer notion-token' }, body: JSON.stringify(paragraph(line)) });
+    return [200, {}];
+  }
   if (pathname === '/auth/start') { sessionValid = true; return [302, null, { Location: '/#session=dev' }]; }
   if (pathname === '/token') return sessionValid ? [200, { access_token: 'dev', expires_in: 3600 }] : [401, { error: 'relogin' }];
   if (pathname === '/logout') return [204];
@@ -151,7 +176,7 @@ createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   const text = Buffer.concat(chunks).toString();
-  const result = await route(request, url, text ? JSON.parse(text) : undefined);
+  const result = await route(request, url, text ? JSON.parse(text) : undefined, text);
   if (result) {
     const [status, body, headers = {}] = result;
     response.writeHead(status, { 'Content-Type': 'application/json', ...headers });
