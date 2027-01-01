@@ -14,6 +14,13 @@ let finished = Promise.resolve();
 /** ドラッグ中なら、終わるまで待ちます。途中で一覧を作り直して操作が途切れるのを防ぎます。 */
 export const whenDragEnds = () => finished;
 
+/** 指で操作している間、描き直しを待ってもらいます。終わったら、返ってきた関数を呼びます。 */
+export function holdUpdates() {
+  let release;
+  finished = new Promise((resolve) => { release = resolve; });
+  return release;
+}
+
 /** つかむ部分を作ります。落とした場所を onDrop(todo, { ymd, start }) で伝えます。月の表示では時刻が決まらないので start は null です。 */
 export function dragGrip(todo, onDrop) {
   return h('span', {
@@ -27,8 +34,7 @@ export function dragGrip(todo, onDrop) {
 function startDrag(e, todo, onDrop) {
   e.preventDefault();
   const { pointerId } = e;
-  let finish;
-  finished = new Promise((resolve) => { finish = resolve; });
+  const finish = holdUpdates();
   const ghost = h('div', { class: 'drag-ghost' }, todo.title);
   const preview = h('div', { class: 'week-drop' });
   const scroller = document.querySelector('.week-scroll');

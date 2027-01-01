@@ -12,11 +12,11 @@ import { jstDate, toYmd, toRange } from '../logic/time.js';
 import { syncDone } from '../scheduling.js';
 
 /**
- * planner は左右2画面のときだけ渡します。
+ * getPlanner は、隣にカレンダーが出ていれば次の2つを持つものを、出ていなければ null を返します。
  * onDrop(todo, { ymd, start }) … カレンダーに落としたとき　onJump(event) … 予定の日時を押したとき
  * onEventsChanged は、完了の印で予定の名前が変わったときに呼びます。
  */
-export function mountTodoView(container, { planner, onEventsChanged = () => {} } = {}) {
+export function mountTodoView(container, { getPlanner = () => null, onEventsChanged = () => {} } = {}) {
   const title = h('input', { type: 'text', placeholder: 'やることを追加', 'aria-label': 'やること', autocomplete: 'off', enterKeyHint: 'done' });
   const due = h('input', { type: 'date' });
   const memo = h('input', { type: 'text', autocomplete: 'off' });
@@ -83,6 +83,7 @@ export function mountTodoView(container, { planner, onEventsChanged = () => {} }
     const todos = sortTodos(data.todos);
     const open = todos.filter((todo) => !todo.done);
     const done = todos.filter((todo) => todo.done);
+    const planner = getPlanner();
     const planned = planner ? eventsByTodo(data.linked ?? data.events) : new Map();
     const row = (todo) => renderTodo(todo, toggle, () => openEditor(todo, reload), planner, planned.get(todo.id));
     openList.replaceChildren(open.length

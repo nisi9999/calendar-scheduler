@@ -169,7 +169,12 @@ summary::-webkit-details-marker { display: none; }
 .week-bar .switcher button { min-width: 44px; }
 .week-status { font-size: 13px; color: var(--sub); font-weight: 400; margin-left: 8px; }
 .week-bar .small { width: 44px; font-size: 22px; }
-.week-scroll { flex: 1; min-height: 0; overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px 14px 0 0; }
+/* 縦のスクロールはそのまま、横の動きはページめくりに使います（swipePages.js）。 */
+.week-frame { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: pan-y pinch-zoom; }
+.week-frame.sliding .week-scroll { transition: transform .24s ease-out; }
+.week-scroll.neighbor { position: absolute; inset: 0; }
+@media (prefers-reduced-motion: reduce) { .week-frame.sliding .week-scroll { transition: none; } }
+.week-scroll { height: 100%; overflow: hidden auto; touch-action: pan-y pinch-zoom; background: var(--card); border: 1px solid var(--line); border-radius: 14px 14px 0 0; }
 .week-head { position: sticky; top: 0; z-index: 1; background: var(--card); border-bottom: 1px solid var(--line); }
 .week-dates, .week-allday, .week-body { display: grid; grid-template-columns: 52px repeat(var(--days, 7), minmax(0, 1fr)); }
 .week-date { margin: 6px 4px; padding: 3px 0; text-align: center; font-size: 14px; font-weight: 600; border-radius: 14px; }
@@ -216,6 +221,10 @@ summary::-webkit-details-marker { display: none; }
 .pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 .pane-body:has(> .week) { overflow: hidden; padding-bottom: 0; }
 .two .week { height: 100%; }
+.side-events { display: flex; flex-direction: column; min-height: 100%; }
+.side-events-body { flex: 1; min-height: 0; }
+.pane-body:has(> .side-events .week) { overflow: hidden; padding-bottom: 0; }
+.pane-body:has(> .side-events .week) .side-events { height: 100%; }
 .two .add { position: sticky; right: auto; bottom: 0; width: 100%; }
 
 .planned { flex: none; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }

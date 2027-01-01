@@ -11,6 +11,7 @@ import { saveUnsaved } from './memos.js';
 import { mountSettingsView } from './ui/settingsView.js';
 import { mountCalendarView, focusCalendar, reloadShownRange } from './ui/calendarView.js';
 import { openAskClaude } from './ui/askClaude.js';
+import { isSideDay, mountSideEvents } from './ui/sideEvents.js';
 import { askTime } from './ui/timeDialog.js';
 import { confirmConflicts, onEventSaved, restoreDraft } from './ui/eventForm.js';
 import { formatDayHeader } from './ui/format.js';
@@ -98,9 +99,8 @@ function mountPane(name, container) {
         onclick: () => setPane(name, id),
       }, tabOf(id).label))),
     body);
-  // 右は幅が狭いので、予定はマス目ではなく一覧で出します。
-  if (name === 'left' && panes.left === 'events') return mountCalendarView(body);
-  return mountScreen(tabOf(panes[name]), body, { planner: panes.left === 'events' && planner });
+  if (panes[name] === 'events') return name === 'left' ? mountCalendarView(body) : mountSideEvents(body, { onModeChange: updateAll });
+  return mountScreen(tabOf(panes[name]), body, { getPlanner });
 }
 
 function setPane(name, id) {
@@ -109,9 +109,8 @@ function setPane(name, id) {
   panes = choosePane(panes, name, id);
   localStorage.setItem(PANES_KEY, JSON.stringify(panes));
   // 変わらない側に入力の途中の文字があっても消えないよう、できるだけ片側だけを作り直します。
-  const plannerChanged = (before.left === 'events') !== (panes.left === 'events') && panes.right === 'todo';
   if (before.left !== panes.left) mounted[0] = mountPane('left', view);
-  if (before.right !== panes.right || plannerChanged) mounted[1] = mountPane('right', side);
+  if (before.right !== panes.right) mounted[1] = mountPane('right', side);
   updateAll();
 }
 
@@ -120,6 +119,9 @@ async function askStart(todo, ymd) {
   const time = await askTime(`「${todo.title}」を ${formatDayHeader(jstDate(ymd))} の何時に入れますか？`);
   return time && jstDate(ymd, time);
 }
+
+/** To Doを落とせるカレンダーが隣に出ているときだけ planner を返します。 */
+const getPlanner = () => (panes.left === 'events' || (panes.right === 'events' && isSideDay()) ? planner : null);
 
 const planner = {
   async onDrop(todo, { ymd, start: dropped }) {
