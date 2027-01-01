@@ -8,9 +8,9 @@ compatibility_date = "2026-12-01"
 
 [vars]
 # 呼び出しを許可するサイト（末尾の / は付けません）
-APP_ORIGIN = "https://YOUR-GITHUB-NAME.github.io"
+APP_ORIGIN = "https://nisi9999.github.io"
 # ログイン後に戻るアプリのページ（末尾の / を付けます）
-APP_URL = "https://YOUR-GITHUB-NAME.github.io/calendar-scheduler/"
+APP_URL = "https://nisi9999.github.io/calendar-scheduler/"
 
 [[kv_namespaces]]
 binding = "SESSIONS"
