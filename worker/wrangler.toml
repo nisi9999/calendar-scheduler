@@ -14,4 +14,4 @@ APP_URL = "https://nisi9999.github.io/calendar-scheduler/"
 
 [[kv_namespaces]]
 binding = "SESSIONS"
-id = "YOUR-KV-ID"
+id = "55c50f5dfa6448d09226fe8520766e15"
