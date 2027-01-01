@@ -247,3 +247,7 @@ summary::-webkit-details-marker { display: none; }
 .memo-body .memo-text { flex: 1; min-height: 240px; resize: none; line-height: 1.7; background: var(--card); }
 /* 1画面のときは「＋予定」用の余白が要らないので、その分も書く場所に使います。 */
 main:has(> .memo-view .memo-bar) { padding-bottom: calc(var(--tabs-height) + 16px); }
+
+/* ---- Claudeに頼む ---- */
+.presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.presets button { border-radius: 22px; font-size: 15px; }

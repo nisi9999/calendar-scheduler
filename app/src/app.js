@@ -10,11 +10,12 @@ import { mountMemoView } from './ui/memoView.js';
 import { saveUnsaved } from './memos.js';
 import { mountSettingsView } from './ui/settingsView.js';
 import { mountCalendarView, focusCalendar, reloadShownRange } from './ui/calendarView.js';
+import { openAskClaude } from './ui/askClaude.js';
 import { askTime } from './ui/timeDialog.js';
 import { confirmConflicts, onEventSaved, restoreDraft } from './ui/eventForm.js';
 import { formatDayHeader } from './ui/format.js';
 import { whenDragEnds } from './ui/dragTodo.js';
-import { scheduleTodo } from './scheduling.js';
+import { reconcile, scheduleTodo } from './scheduling.js';
 import { PANES, choosePane, validPanes } from './logic/panes.js';
 import { toRange, jstDate } from './logic/time.js';
 
@@ -162,6 +163,26 @@ async function doRefresh() {
   await whenDragEnds();
   updateAll();
   reloadButton.classList.remove('spinning');
+  if (!failed) syncOutsideChanges();
+}
+
+let syncing = false;
+
+/** Claudeなどが変えた分を予定に反映します。表示を待たせず、失敗しても次の読み込みでやり直します。 */
+async function syncOutsideChanges() {
+  if (syncing) return;
+  syncing = true;
+  try {
+    if (await reconcile()) {
+      await Promise.all([loadEvents(), loadLinked(), reloadShownRange()]);
+      await whenDragEnds();
+      updateAll();
+    }
+  } catch {
+    // 予定とTo Doは表示できているので、知らせずに次の機会を待ちます。
+  } finally {
+    syncing = false;
+  }
 }
 
 /** 送れていないメモを送ってから、メモの画面が出ていれば読み直します。控えは端末に残るので、失敗はメモの画面だけで知らせます。 */
@@ -199,6 +220,12 @@ function start() {
   wide.addEventListener('change', applyLayout);
   onEventSaved(refreshAfterSave);
   reloadButton.addEventListener('click', refresh);
+  const ask = document.getElementById('ask');
+  ask.addEventListener('click', (e) => {
+    e.preventDefault();
+    // Claudeが変えた内容をすぐ出せるよう、戻ってきたら必ず読み込み直します。
+    openAskClaude(ask.href, () => { lastRefresh = 0; });
+  });
   document.addEventListener('visibilitychange', () => {
     // 画面を離れるときは、入力が止まるのを待たずにメモを送ります。
     if (document.visibilityState === 'hidden') saveUnsaved().catch(() => {});

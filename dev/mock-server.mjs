@@ -106,6 +106,8 @@ function calendarApi(method, url, body) {
     const max = new Date(url.searchParams.get('timeMax'));
     const link = url.searchParams.get('privateExtendedProperty')?.split('=');
     if (link) return [200, { items: list.filter((e) => e.extendedProperties?.private?.[link[0]] === link[1]) }];
+    const word = url.searchParams.get('q');
+    if (word) return [200, { items: list.filter((e) => e.description?.includes(word)) }];
     return [200, { items: list.flatMap(instances).filter((e) => { const r = toRange(e); return r.start < max && r.end > min; }) }];
   }
   const master = list.find((e) => e.id === eventId);
@@ -147,6 +149,11 @@ function sheetsApi(method, url, body) {
 async function route(request, url, body, text) {
   const { pathname } = url;
   if (/^\/memos(\/|$)/.test(pathname)) return memoApi(request, url, text);
+  if (pathname === '/__dev/claude') { // Claudeが予定を足し、シートでTo Doを完了にしたことにします。
+    events[ME].push({ id: 'byClaude', summary: '牛乳を買う', description: 'csTodoId:t1', ...timed(2, '15:00', 2, '16:00'), ...mine });
+    return [200, {}];
+  }
+  if (pathname === '/__dev/claude-done') { rows[1][2] = 'TRUE'; return [200, {}]; }
   if (pathname === '/__dev/memo-offline') { memoOffline = url.searchParams.get('on') === '1'; return [200, { memoOffline }]; }
   if (pathname === '/__dev/memos') return [200, [...notion.pages].map(([id, { page }]) => ({ id, title: page.properties.名前.title.map((t) => t.plain_text).join(''), trash: page.in_trash, lines: notion.lines(id) }))];
   if (pathname === '/__dev/memo-edit') { // Notion側で書き換えたことにします。

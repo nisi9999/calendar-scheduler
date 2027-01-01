@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { linkTo, linkedTodoId, eventsByTodo, markDone } from '../app/src/logic/todoEvents.js';
+import { linkTo, linkedTodoId, eventsByTodo, markDone, notedTodoId } from '../app/src/logic/todoEvents.js';
 import { choosePane, validPanes } from '../app/src/logic/panes.js';
 
 test('予定に付けたTo Doのidを読み取れる。無ければ undefined', () => {
@@ -28,4 +28,13 @@ test('右に出せないものが押し出されたら、右には別のもの�
 });
 test.each([[null], ['x'], [{ left: 'todo', right: 'todo' }], [{ left: 'events', right: 'settings' }]])('保存された並びがおかしければ初期値に戻す: %j', (saved) => {
   expect(validPanes(saved)).toEqual({ left: 'events', right: 'todo' });
+});
+
+test('Claudeが説明欄に書いた印から、To Doのidを読み取る', () => {
+  const noted = (description, rest) => notedTodoId({ description, ...rest });
+  expect(noted('持ち物\ncsTodoId:ab-12')).toBe('ab-12');
+  expect(noted('メモ<br>csTodoId: ab-12<br>')).toBe('ab-12');
+  expect(noted('csTodoId：ab-12')).toBe('ab-12');
+  expect(noted('ふつうのメモ')).toBeUndefined();
+  expect(notedTodoId({})).toBeUndefined();
 });

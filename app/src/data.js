@@ -1,6 +1,6 @@
 // 画面に出すデータの置き場所です。
 // 最後に読んだ内容を端末にも残し、次に開いたときや圏外のときにすぐ表示できるようにします。
-import { listCalendars, listEvents, listLinkedEvents } from './google/calendar.js';
+import { listCalendars, listEvents, listLinkedEvents, findNotedEvents } from './google/calendar.js';
 import { readTodos } from './google/sheets.js';
 import { jstDate, toYmd, addDays } from './logic/time.js';
 import { covers } from './logic/calendarRange.js';
@@ -88,6 +88,13 @@ export async function loadLinked() {
   const lists = await Promise.all(writableCalendars().map(({ id }) => listLinkedEvents(id, from)));
   data.linked = lists.flat();
   saveCache();
+}
+
+/** Claudeが説明欄にTo Doの印を書いた予定を探します。 */
+export async function loadNoted() {
+  const from = jstDate(addDays(toYmd(new Date()), -LINKED_PAST_DAYS));
+  const lists = await Promise.all(writableCalendars().map(({ id }) => findNotedEvents(id, from)));
+  return lists.flat();
 }
 
 export async function loadTodos() {

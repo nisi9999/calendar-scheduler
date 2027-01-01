@@ -1,9 +1,9 @@
 // To Doを予定に入れる処理と、完了の印を予定にも付ける処理です。
-import { selfEmail, writableCalendars } from './data.js';
+import { data, loadLinked, loadNoted, selfEmail, writableCalendars } from './data.js';
 import { createEvent, updateEvent, findEventsByTodo } from './google/calendar.js';
 import { canEdit } from './logic/editable.js';
 import { defaultValues, eventToValues, valuesToBody } from './logic/eventBody.js';
-import { linkTo, markDone } from './logic/todoEvents.js';
+import { linkTo, linkedTodoId, markDone, notedTodoId } from './logic/todoEvents.js';
 import { toRange } from './logic/time.js';
 
 const HOUR = 60 * 60 * 1000;
@@ -52,4 +52,29 @@ export function syncDone(todo, done) {
   });
   queue = result.catch(() => {});
   return result;
+}
+
+/**
+ * Claudeなど、アプリの外で変えられた分をそろえます。書き換えた予定があれば true です。
+ * ・説明欄に印がある予定を、To Doと結び付けます。
+ * ・To Doの完了・未完了と、予定の「【完了】」を合わせます。
+ */
+export async function reconcile() {
+  if (!data.todos) return false;
+  const [noted] = await Promise.all([loadNoted(), loadLinked()]);
+  const todos = new Map(data.todos.map((todo) => [todo.id, todo]));
+  const isMine = (event) => canEdit(event, selfEmail());
+
+  const unlinked = noted.filter((event) => !linkedTodoId(event) && todos.has(notedTodoId(event)) && isMine(event));
+  await Promise.all(unlinked.map((event) => updateEvent(event.calendarId, event.id, linkTo(notedTodoId(event)))));
+
+  const marked = [
+    ...data.linked.map((event) => [event, todos.get(linkedTodoId(event))]),
+    ...unlinked.map((event) => [event, todos.get(notedTodoId(event))]),
+  ];
+  const changed = new Set(marked
+    .filter(([event, todo]) => todo && isMine(event) && markDone(event.summary, todo.done) !== (event.summary ?? ''))
+    .map(([, todo]) => todo));
+  const results = await Promise.all([...changed].map((todo) => syncDone(todo, todo.done)));
+  return unlinked.length > 0 || results.includes(true);
 }

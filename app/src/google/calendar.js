@@ -66,8 +66,14 @@ export const findEventsByTodo = (calendarId, todoId) => findByProperty(calendarI
 export const listLinkedEvents = (calendarId, from) =>
   findByProperty(calendarId, `${LINKED_KEY}=1`, { timeMin: from.toISOString(), maxResults: '2500' });
 
-async function findByProperty(calendarId, property, params = {}) {
-  const events = await listAll(eventsUrl(calendarId), { privateExtendedProperty: property, ...params });
+/** from より後の、説明欄にTo Doの印が書かれた予定を探します。 */
+export const findNotedEvents = (calendarId, from) =>
+  search(calendarId, { q: TODO_KEY, timeMin: from.toISOString(), maxResults: '2500' });
+
+const findByProperty = (calendarId, property, params) => search(calendarId, { privateExtendedProperty: property, ...params });
+
+async function search(calendarId, params) {
+  const events = await listAll(eventsUrl(calendarId), params);
   return events
     .filter((event) => event.status !== 'cancelled')
     .map((event) => ({ ...event, calendarId }));

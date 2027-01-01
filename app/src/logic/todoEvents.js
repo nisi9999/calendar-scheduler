@@ -11,6 +11,9 @@ export const LINKED_KEY = 'csLinked';
 export const linkTo = (todoId) => ({ extendedProperties: { private: { [TODO_KEY]: todoId, [LINKED_KEY]: '1' } } });
 export const linkedTodoId = (event) => event.extendedProperties?.private?.[TODO_KEY];
 
+/** Claudeは画面に出ない項目を書けないため、代わりに説明欄へ書いた「csTodoId:<id>」を読み取ります。 */
+export const notedTodoId = (event) => event.description?.match(new RegExp(`${TODO_KEY}\\s*[:：]\\s*([\\w-]+)`))?.[1];
+
 /** To Doのidから予定を引ける表を作ります。1つのTo Doに複数あれば、いちばん早い予定を選びます。 */
 export function eventsByTodo(events) {
   const map = new Map();
