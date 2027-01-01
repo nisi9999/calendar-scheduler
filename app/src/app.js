@@ -3,7 +3,6 @@ import { captureSessionFromHash, hasSession, startLogin } from './auth.js';
 import { data, loadEvents, loadTodos, loadLinked } from './data.js';
 import { h } from './ui/dom.js';
 import { showNotice, showError } from './ui/notice.js';
-import { mountEventsView } from './ui/eventsView.js';
 import { mountFreeView } from './ui/freeView.js';
 import { mountTodoView } from './ui/todoView.js';
 import { mountMemoView } from './ui/memoView.js';
@@ -21,7 +20,7 @@ import { PANES, choosePane, validPanes } from './logic/panes.js';
 import { toRange, jstDate } from './logic/time.js';
 
 const TABS = [
-  { id: 'events', label: '予定', icon: '▤', mount: mountEventsView },
+  { id: 'events', label: '予定', icon: '▤' }, // 画面の幅で形が変わるので、showTab と mountPane で作ります。
   { id: 'free', label: '空き時間', icon: '◷', mount: mountFreeView },
   { id: 'todo', label: 'To Do', icon: '☑', mount: mountTodoView },
   { id: 'memo', label: 'メモ', icon: '✎', mount: mountMemoView },
@@ -75,7 +74,9 @@ function showTab(tab) {
   document.body.classList.toggle('week-on', week);
   view.replaceChildren();
   window.scrollTo(0, 0);
-  mounted = [week ? mountCalendarView(view) : mountScreen(tab, view)];
+  if (week) mounted = [mountCalendarView(view)];
+  else if (tab.id === 'events') mounted = [mountSideEvents(view, { onModeChange: () => { window.scrollTo(0, 0); updateAll(); } })];
+  else mounted = [mountScreen(tab, view)];
   updateAll();
 }
 

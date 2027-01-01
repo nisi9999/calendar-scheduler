@@ -38,6 +38,12 @@ export const reloadShownRange = () => reloadRange(shown?.root.isConnected ? show
 /** compact は幅の狭い右側に出すときの形で、月・週・日の切り替えを省きます。 */
 export function mountCalendarView(container, { state = mainState, compact = false } = {}) {
   const title = h('span');
+  // 日付を押すと、端末の日付選びが開きます。見えない入力欄を日付の上に重ねています。
+  const picker = h('input', {
+    type: 'date', 'aria-label': '日付を選んで移動',
+    onclick: () => { try { picker.showPicker(); } catch { /* 対応していない端末では、押すだけで開きます。 */ } },
+    onchange: () => go(picker.value && picker.value !== todayYmd() ? picker.value : null),
+  });
   const status = h('span', { class: 'week-status', role: 'status' });
   const go = (date) => { state.date = date; update(); };
   const dateAt = (direction) => (direction ? stepDate(state.mode, state.date ?? todayYmd(), direction, todayYmd()) : state.date);
@@ -58,7 +64,7 @@ export function mountCalendarView(container, { state = mainState, compact = fals
       h('button', { type: 'button', class: 'small', 'aria-label': '前へ', onclick: () => step(-1) }, '‹'),
       h('button', { type: 'button', onclick: () => go(null) }, '今日'),
       h('button', { type: 'button', class: 'small', 'aria-label': '次へ', onclick: () => step(1) }, '›'),
-      h('h2', {}, title, status),
+      h('h2', {}, h('span', { class: 'jump' }, title, picker), status),
       !compact && h('div', { class: 'switcher', role: 'group', 'aria-label': 'カレンダーの表示' }, modeButtons),
       h('button', { type: 'button', class: 'primary', 'aria-label': '予定を入れる', onclick: () => openEventForm() }, compact ? '＋' : '＋ 予定')),
     frame);
@@ -112,6 +118,7 @@ export function mountCalendarView(container, { state = mainState, compact = fals
     const range = rangeAt(0);
     shown = { root, range, state };
     title.textContent = titleOf(range, state);
+    if (document.activeElement !== picker) picker.value = state.date ?? todayYmd();
     modeButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(MODES[i][0] === state.mode)));
     const isReady = eventsIn(range) !== null;
     status.textContent = isReady ? '' : '読み込んでいます…';

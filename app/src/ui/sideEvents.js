@@ -1,4 +1,4 @@
-// 左右2画面の、右側に出す予定です。一覧と、1日の時間のマス目を切り替えられます。
+// iPhoneの予定タブと、左右2画面の右側に出す予定です。一覧と、1日の時間のマス目を切り替えられます。
 import { h } from './dom.js';
 import { mountCalendarView, newCalendarState } from './calendarView.js';
 import { mountEventsView } from './eventsView.js';
