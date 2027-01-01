@@ -39,14 +39,18 @@ const events = {
   work: [{ id: 'mtg', summary: '打ち合わせ', ...timed(7, '17:30', 7, '18:30'), ...mine }],
   holiday: [{ id: 'hol', summary: '祝日の例', start: { date: day(10) }, end: { date: day(11) }, transparency: 'transparent', ...mine }],
 };
-const HEADER = ['id', 'title', 'done', 'due', 'memo', 'created_at', 'done_at'];
+const HEADER = ['id', 'title', 'done', 'due', 'memo', 'created_at', 'done_at', 'group'];
 let rows = [
   HEADER,
-  ['t1', '牛乳を買う', 'FALSE', day(1), '低脂肪', '2027-01-01T00:00:00Z', ''],
+  ['t1', '牛乳を買う', 'FALSE', day(1), '低脂肪', '2027-01-01T00:00:00Z', '', '家'],
   [],
   ['', 'Claudeが足した行', '', '', '', '', ''],
+  ['t3', '見積もりを送る', 'FALSE', '', '', '2027-01-01T00:00:00Z', '', '仕事'],
+  ['t4', '資料をまとめる', 'FALSE', day(4), '', '2027-01-01T01:00:00Z', '', '仕事'],
   ['t2', '年賀状', 'TRUE', '', '', '2026-12-20T00:00:00Z', '2026-12-25T00:00:00Z'],
 ];
+let groups = ['name', '仕事', '家'];
+let groupTab = 1;
 let sessionValid = true;
 let nextId = 1;
 const log = [];
@@ -130,18 +134,27 @@ function calendarApi(method, url, body) {
 function sheetsApi(method, url, body) {
   const path = decodeURIComponent(url.pathname);
   if (path.endsWith('/values:batchUpdate')) {
-    for (const { range, values } of body.data) rows[Number(range.match(/A(\d+)$/)[1]) - 1][0] = values[0][0];
+    for (const { range, values } of body.data) { const [, column, line] = range.match(/([AH])(\d+)$/); rows[line - 1][column === 'A' ? 0 : 7] = values[0][0]; }
   } else if (path.endsWith(':batchUpdate')) {
-    for (const { appendCells, deleteDimension } of body.requests) {
+    for (const { appendCells, deleteDimension, addSheet, updateCells } of body.requests) {
       if (appendCells) rows.push(appendCells.rows[0].values.map((v) => v.userEnteredValue.stringValue));
+      if (addSheet) groupTab = addSheet.properties.sheetId;
+      if (updateCells) {
+        const { range, rows: cells } = updateCells;
+        const texts = cells.map((row) => row.values[0].userEnteredValue.stringValue);
+        if (range.sheetId === groupTab) groups = texts;
+        else rows[range.startRowIndex][range.startColumnIndex] = texts[0];
+      }
       if (deleteDimension) rows.splice(deleteDimension.range.startIndex, 1);
     }
   } else if (method === 'PUT') {
-    rows[Number(path.match(/A(\d+):G/)[1]) - 1] = body.values[0];
+    rows[Number(path.match(/A(\d+):H/)[1]) - 1] = body.values[0];
+  } else if (path.includes('/values/分類')) {
+    return [200, { values: groups.map((name) => [name]) }];
   } else if (path.includes('/values/')) {
     return [200, { values: rows }];
   } else {
-    return [200, { sheets: [{ properties: { sheetId: 0, title: 'ToDo' } }] }];
+    return [200, { sheets: [{ properties: { sheetId: 0, title: 'ToDo' } }, { properties: { sheetId: groupTab, title: '分類' } }] }];
   }
   return [200, {}];
 }
@@ -165,7 +178,7 @@ async function route(request, url, body, text) {
   if (pathname === '/token') return sessionValid ? [200, { access_token: 'dev', expires_in: 3600 }] : [401, { error: 'relogin' }];
   if (pathname === '/logout') return [204];
   if (pathname === '/__dev/expire') { sessionValid = false; return [200, { sessionValid }]; }
-  if (pathname === '/__dev/state') return [200, { events, rows, log }];
+  if (pathname === '/__dev/state') return [200, { events, rows, groups, log }];
   if (/^\/(calendar|drive|sheets)\//.test(pathname)) {
     if (!sessionValid) return [401, {}];
     if (request.method !== 'GET') log.push({ method: request.method, path: decodeURIComponent(pathname), query: url.search, body });

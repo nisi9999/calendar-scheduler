@@ -154,7 +154,7 @@ async function doRefresh() {
   lastRefresh = Date.now();
   const results = await Promise.allSettled([
     // 結び付いた予定を探すにはカレンダーの一覧が要るので、予定を読んだ後にします。
-    loadEvents().then(() => (twoPanes.matches ? loadLinked() : undefined)),
+    loadEvents().then(loadLinked),
     loadTodos(),
     reloadShownRange(),
   ]);

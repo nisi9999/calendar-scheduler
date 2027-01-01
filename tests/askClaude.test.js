@@ -17,3 +17,7 @@ test('選べる頼みごとには名前と文章がある', () => {
   expect(PRESETS.length).toBeGreaterThan(3);
   for (const { label, text } of PRESETS) expect(label && text).toBeTruthy();
 });
+
+test('分類の書き方をClaudeに伝える', () => {
+  expect(buildRequest('x')).toMatch(/groupは分類の名前.*「分類」タブ/);
+});

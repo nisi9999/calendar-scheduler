@@ -16,6 +16,7 @@ const RULES = `【Calendar schedulerの決まり】
 ・To DoはGoogleスプレッドシート「Calendar scheduler ToDo」の「ToDo」タブ。列は ${HEADER.join(', ')}。
 　- 足すときは一番下の行に、文字のまま入れる。idはほかと重ならない文字列、doneはFALSE、dueは2027-01-05の形（なければ空）。
 　- 完了はdoneをTRUEにして、done_atに日時を入れる。見出し・列・ほかの行は変えない。
+　- groupは分類の名前。「分類」タブにある名前から選び、合うものがなければ空（未分類）にする。タブがなければ空でいい。
 ・To Doを予定にするときは、予定の説明欄の最後の行に「${TODO_KEY}:そのTo Doのid」と書く。同じidの予定がもうあれば、増やさずに動かす。
 ・メモはNotionのデータベース「Calendar scheduler メモ」。足すときは1行を1段落にして、太字や箇条書きは使わない。
 ・何かを足す・変える・消す前に、内容を見せて私のOKを待つ。人の招待やメールの送信はしない。

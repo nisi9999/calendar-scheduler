@@ -1,7 +1,7 @@
 // 画面に出すデータの置き場所です。
 // 最後に読んだ内容を端末にも残し、次に開いたときや圏外のときにすぐ表示できるようにします。
 import { listCalendars, listEvents, listLinkedEvents, findNotedEvents } from './google/calendar.js';
-import { readTodos } from './google/sheets.js';
+import { readGroups, readTodos } from './google/sheets.js';
 import { jstDate, toYmd, addDays } from './logic/time.js';
 import { covers } from './logic/calendarRange.js';
 
@@ -9,7 +9,7 @@ const CACHE_KEY = 'cs.cache';
 export const AGENDA_DAYS = 14;
 const LINKED_PAST_DAYS = 30;
 
-const empty = { calendars: [], events: null, todos: null, linked: null, loadedAt: null };
+const empty = { calendars: [], events: null, todos: null, groups: [], linked: null, loadedAt: null };
 export const data = { ...empty, ...readCache() };
 
 function readCache() {
@@ -98,7 +98,8 @@ export async function loadNoted() {
 }
 
 export async function loadTodos() {
-  data.todos = await readTodos();
+  const [todos, groups] = await Promise.all([readTodos(), readGroups()]);
+  Object.assign(data, { todos, groups });
   saveCache();
 }
 

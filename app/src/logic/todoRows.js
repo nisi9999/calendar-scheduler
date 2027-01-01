@@ -1,11 +1,13 @@
 // スプレッドシートの1行と、アプリ内で扱うTo Doデータを相互に変換します。
 // Claudeが手で足した行も読めるよう、空欄や表記の揺れは受け入れます。
 
-export const HEADER = ['id', 'title', 'done', 'due', 'memo', 'created_at', 'done_at'];
+import { cleanGroup } from './todoGroups.js';
+
+export const HEADER = ['id', 'title', 'done', 'due', 'memo', 'created_at', 'done_at', 'group'];
 
 /** 行をTo Doに変換します。タイトルが空の行は To Do とみなさず null を返します。 */
 export function rowToTodo(row, rowNumber) {
-  const [id, title, done, due, memo, createdAt, doneAt] = HEADER.map((_, i) => String(row[i] ?? ''));
+  const [id, title, done, due, memo, createdAt, doneAt, group] = HEADER.map((_, i) => String(row[i] ?? ''));
   if (!title.trim()) return null;
   const todo = {
     id: id.trim() || `row-${rowNumber}`,
@@ -15,6 +17,7 @@ export function rowToTodo(row, rowNumber) {
     memo,
     createdAt,
     doneAt: doneAt || null,
+    group: cleanGroup(group),
     rowNumber,
   };
   // idが無い行は、あとで正式なidを書き戻すための印をつけておきます。
@@ -37,6 +40,7 @@ export function todoToRow(todo) {
     todo.memo,
     todo.createdAt,
     todo.doneAt ?? '',
+    todo.group ?? '',
   ];
 }
 
@@ -53,6 +57,6 @@ export function sortTodos(todos) {
   });
 }
 
-export function newTodo(title, { due = null, memo = '' } = {}, now = new Date()) {
-  return { id: crypto.randomUUID(), title, done: false, due, memo, createdAt: now.toISOString(), doneAt: null };
+export function newTodo(title, { due = null, memo = '', group = '' } = {}, now = new Date()) {
+  return { id: crypto.randomUUID(), title, done: false, due, memo, createdAt: now.toISOString(), doneAt: null, group };
 }
