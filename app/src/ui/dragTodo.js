@@ -1,7 +1,7 @@
-// To Doの「⠿」をつかんで、週間カレンダーのマス目に落とす操作です。
+// To Doの「⠿」をつかんで、カレンダーに落とす操作です。
 // 指・Apple Pencil・マウスのどれでも同じように動くよう、ポインターイベントで作っています。
 import { h } from './dom.js';
-import { HOUR_HEIGHT } from './weekView.js';
+import { HOUR_HEIGHT } from './timeGrid.js';
 import { formatTime } from './format.js';
 import { slotAt } from '../logic/week.js';
 import { jstDate } from '../logic/time.js';
@@ -14,7 +14,7 @@ let finished = Promise.resolve();
 /** ドラッグ中なら、終わるまで待ちます。途中で一覧を作り直して操作が途切れるのを防ぎます。 */
 export const whenDragEnds = () => finished;
 
-/** つかむ部分を作ります。落とした場所の日時を onDrop に渡します。 */
+/** つかむ部分を作ります。落とした場所を onDrop(todo, { ymd, start }) で伝えます。月の表示では時刻が決まらないので start は null です。 */
 export function dragGrip(todo, onDrop) {
   return h('span', {
     class: 'grip',
@@ -33,21 +33,25 @@ function startDrag(e, todo, onDrop) {
   const preview = h('div', { class: 'week-drop' });
   const scroller = document.querySelector('.week-scroll');
   let point = { x: e.clientX, y: e.clientY };
-  let start = null;
+  let target = null;
   let frame = 0;
   document.body.append(ghost);
 
   /** 指の下にあるマスを調べ、入る場所を見せます。マス目の外なら何も選びません。 */
   function locate() {
     ghost.style.transform = `translate(${point.x}px, ${point.y}px)`;
-    const column = document.elementFromPoint(point.x, point.y)?.closest('.week-day');
-    if (!column) {
-      start = null;
+    const column = document.elementFromPoint(point.x, point.y)?.closest('.week-day, .month-day');
+    const isMonth = column?.classList.contains('month-day');
+    for (const cell of document.querySelectorAll('.month-day.drop')) if (cell !== column) cell.classList.remove('drop');
+    if (!column || isMonth) {
+      column?.classList.add('drop');
+      target = column ? { ymd: column.dataset.ymd, start: null } : null;
       preview.remove();
       return;
     }
     const minutes = slotAt(point.y - column.getBoundingClientRect().top, HOUR_HEIGHT);
-    start = new Date(jstDate(column.dataset.ymd).getTime() + minutes * 60000);
+    const start = new Date(jstDate(column.dataset.ymd).getTime() + minutes * 60000);
+    target = { ymd: column.dataset.ymd, start };
     preview.style.top = `${(minutes / 60) * HOUR_HEIGHT}px`;
     preview.textContent = `${formatTime(start)}〜`;
     if (preview.parentNode !== column) column.append(preview);
@@ -55,10 +59,11 @@ function startDrag(e, todo, onDrop) {
 
   function tick() {
     const box = scroller?.getBoundingClientRect();
-    if (box && point.x > box.left && point.x < box.right) {
+    const head = scroller?.querySelector('.week-head');
+    if (head && point.x > box.left && point.x < box.right) {
       if (point.y > box.bottom - EDGE) scroller.scrollTop += SCROLL_STEP;
       // 上の端は、日付の見出しの分だけ下げて判断します。
-      else if (point.y < box.top + scroller.querySelector('.week-head').offsetHeight + EDGE / 2) scroller.scrollTop -= SCROLL_STEP;
+      else if (point.y < box.top + head.offsetHeight + EDGE / 2) scroller.scrollTop -= SCROLL_STEP;
     }
     locate();
     frame = requestAnimationFrame(tick);
@@ -72,9 +77,9 @@ function startDrag(e, todo, onDrop) {
     if (event.type === 'pointerup') {
       move(event);
       locate();
-    } else start = null;
+    } else target = null;
     stop();
-    if (start) onDrop(todo, start);
+    if (target) onDrop(todo, target);
   }
   function cancelByKey(event) {
     if (event.key === 'Escape') stop();
@@ -87,6 +92,7 @@ function startDrag(e, todo, onDrop) {
     removeEventListener('keydown', cancelByKey);
     ghost.remove();
     preview.remove();
+    document.querySelector('.month-day.drop')?.classList.remove('drop');
     finish();
   }
   addEventListener('pointermove', move);

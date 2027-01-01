@@ -31,7 +31,7 @@ test('初めてのTo Doは、1時間の予定をメインに作ってidで結ぶ
   expect(writes(calls)).toHaveLength(1);
   expect(writes(calls)[0]).toMatchObject({ method: 'POST', url: expect.stringContaining(`calendars/${ME}/events?sendUpdates=none`), body: {
     summary: '洗車', start: { dateTime: '2027-01-05T11:00:00+09:00' }, end: { dateTime: '2027-01-05T12:00:00+09:00' },
-    extendedProperties: { private: { csTodoId: 't1' } },
+    extendedProperties: { private: { csTodoId: 't1', csLinked: '1' } },
   } });
 });
 test('既に予定になっていれば増やさず、長さを保って移す', async () => {

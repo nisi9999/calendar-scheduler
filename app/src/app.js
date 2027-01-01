@@ -1,19 +1,20 @@
 // アプリの入り口です。タブの切り替えと、データの読み込みのタイミングを受け持ちます。
 import { captureSessionFromHash, hasSession, startLogin } from './auth.js';
-import { data, loadEvents, loadTodos } from './data.js';
+import { data, loadEvents, loadTodos, loadLinked } from './data.js';
 import { h } from './ui/dom.js';
 import { showNotice, showError } from './ui/notice.js';
 import { mountEventsView } from './ui/eventsView.js';
 import { mountFreeView } from './ui/freeView.js';
 import { mountTodoView } from './ui/todoView.js';
 import { mountSettingsView } from './ui/settingsView.js';
-import { mountWeekView, focusWeek } from './ui/weekView.js';
+import { mountCalendarView, focusCalendar, reloadShownRange } from './ui/calendarView.js';
+import { askTime } from './ui/timeDialog.js';
 import { confirmConflicts, onEventSaved, restoreDraft } from './ui/eventForm.js';
 import { formatDayHeader } from './ui/format.js';
 import { whenDragEnds } from './ui/dragTodo.js';
 import { scheduleTodo } from './scheduling.js';
 import { PANES, choosePane, validPanes } from './logic/panes.js';
-import { toRange } from './logic/time.js';
+import { toRange, jstDate } from './logic/time.js';
 
 const TABS = [
   { id: 'events', label: '予定', icon: '▤', mount: mountEventsView },
@@ -24,7 +25,7 @@ const TABS = [
 // しばらく離れてから戻ったときに、最新の内容を読み込み直すまでの間隔です。
 const STALE_MS = 30 * 1000;
 
-// iPadの横向きは左右2画面、縦向きは予定だけを週間カレンダーにします。
+// iPadの横向きは左右2画面、縦向きは予定だけをカレンダーの形にします。
 // 高さも条件に入れて、iPhoneを横にしたときは今までの画面のままにします。
 const twoPanes = matchMedia('(min-width: 1000px) and (min-height: 600px)');
 const wide = matchMedia('(min-width: 740px) and (min-height: 600px)');
@@ -69,7 +70,7 @@ function showTab(tab) {
   document.body.classList.toggle('week-on', week);
   view.replaceChildren();
   window.scrollTo(0, 0);
-  mounted = [week ? mountWeekView(view) : mountScreen(tab, view)];
+  mounted = [week ? mountCalendarView(view) : mountScreen(tab, view)];
   updateAll();
 }
 
@@ -94,7 +95,7 @@ function mountPane(name, container) {
       }, tabOf(id).label))),
     body);
   // 右は幅が狭いので、予定はマス目ではなく一覧で出します。
-  if (name === 'left' && panes.left === 'events') return mountWeekView(body);
+  if (name === 'left' && panes.left === 'events') return mountCalendarView(body);
   return mountScreen(tabOf(panes[name]), body, { planner: panes.left === 'events' && planner });
 }
 
@@ -110,9 +111,17 @@ function setPane(name, id) {
   updateAll();
 }
 
+/** 月の表示に落としたときに、時刻を聞きます。やめた場合は null です。 */
+async function askStart(todo, ymd) {
+  const time = await askTime(`「${todo.title}」を ${formatDayHeader(jstDate(ymd))} の何時に入れますか？`);
+  return time && jstDate(ymd, time);
+}
+
 const planner = {
-  async onDrop(todo, start) {
+  async onDrop(todo, { ymd, start: dropped }) {
     try {
+      const start = dropped ?? (await askStart(todo, ymd));
+      if (!start) return;
       const confirm = (values, event, scope) => confirmConflicts(values, event, scope, 'やめる');
       showNotice(h('span', {}, `「${todo.title}」を予定に入れています…`));
       if (await scheduleTodo(todo, start, confirm)) await refreshAfterSave();
@@ -122,7 +131,7 @@ const planner = {
     }
   },
   onJump(event) {
-    focusWeek(toRange(event).start);
+    focusCalendar(toRange(event).start);
     updateAll();
   },
 };
@@ -136,7 +145,12 @@ function refresh() {
 async function doRefresh() {
   reloadButton.classList.add('spinning');
   lastRefresh = Date.now();
-  const results = await Promise.allSettled([loadEvents(), loadTodos()]);
+  const results = await Promise.allSettled([
+    // 結び付いた予定を探すにはカレンダーの一覧が要るので、予定を読んだ後にします。
+    loadEvents().then(() => (twoPanes.matches ? loadLinked() : undefined)),
+    loadTodos(),
+    reloadShownRange(),
+  ]);
   const failed = results.find((result) => result.status === 'rejected');
   if (failed) showError(failed.reason);
   else showNotice();

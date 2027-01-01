@@ -1,7 +1,7 @@
 // Googleカレンダーの読み書きです。
 import { CALENDAR_API } from '../config.js';
 import { googleJson } from './api.js';
-import { TODO_KEY } from '../logic/todoEvents.js';
+import { TODO_KEY, LINKED_KEY } from '../logic/todoEvents.js';
 import { toRange, toYmd, toHm, jstDate, addDays } from '../logic/time.js';
 
 const eventsUrl = (calendarId) => `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events`;
@@ -60,8 +60,14 @@ export async function listEvents(from, to, calendars) {
 }
 
 /** To Doと結び付いた予定を探します。画面に出ている期間の外にある予定も見つかります。 */
-export async function findEventsByTodo(calendarId, todoId) {
-  const events = await listAll(eventsUrl(calendarId), { privateExtendedProperty: `${TODO_KEY}=${todoId}` });
+export const findEventsByTodo = (calendarId, todoId) => findByProperty(calendarId, `${TODO_KEY}=${todoId}`);
+
+/** from より後の、To Doと結び付いた予定をすべて探します。 */
+export const listLinkedEvents = (calendarId, from) =>
+  findByProperty(calendarId, `${LINKED_KEY}=1`, { timeMin: from.toISOString(), maxResults: '2500' });
+
+async function findByProperty(calendarId, property, params = {}) {
+  const events = await listAll(eventsUrl(calendarId), { privateExtendedProperty: property, ...params });
   return events
     .filter((event) => event.status !== 'cancelled')
     .map((event) => ({ ...event, calendarId }));

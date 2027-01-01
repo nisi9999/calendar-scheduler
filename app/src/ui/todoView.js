@@ -13,7 +13,7 @@ import { syncDone } from '../scheduling.js';
 
 /**
  * planner は左右2画面のときだけ渡します。
- * onDrop(todo, start) … カレンダーに落としたとき　onJump(event) … 予定の日時を押したとき
+ * onDrop(todo, { ymd, start }) … カレンダーに落としたとき　onJump(event) … 予定の日時を押したとき
  * onEventsChanged は、完了の印で予定の名前が変わったときに呼びます。
  */
 export function mountTodoView(container, { planner, onEventsChanged = () => {} } = {}) {
@@ -83,7 +83,7 @@ export function mountTodoView(container, { planner, onEventsChanged = () => {} }
     const todos = sortTodos(data.todos);
     const open = todos.filter((todo) => !todo.done);
     const done = todos.filter((todo) => todo.done);
-    const planned = planner ? eventsByTodo(data.events) : new Map();
+    const planned = planner ? eventsByTodo(data.linked ?? data.events) : new Map();
     const row = (todo) => renderTodo(todo, toggle, () => openEditor(todo, reload), planner, planned.get(todo.id));
     openList.replaceChildren(open.length
       ? h('ul', { class: 'rows' }, open.map(row))

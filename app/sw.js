@@ -28,6 +28,7 @@ const FILES = [
   'src/google/sheets.js',
   'src/logic/agenda.js',
   'src/logic/busy.js',
+  'src/logic/calendarRange.js',
   'src/logic/editable.js',
   'src/logic/eventBody.js',
   'src/logic/freeSlots.js',
@@ -39,6 +40,7 @@ const FILES = [
   'src/logic/todoEvents.js',
   'src/logic/todoRows.js',
   'src/logic/week.js',
+  'src/ui/calendarView.js',
   'src/ui/confirm.js',
   'src/ui/dom.js',
   'src/ui/dragTodo.js',
@@ -46,10 +48,12 @@ const FILES = [
   'src/ui/eventsView.js',
   'src/ui/format.js',
   'src/ui/freeView.js',
+  'src/ui/monthGrid.js',
   'src/ui/notice.js',
   'src/ui/settingsView.js',
+  'src/ui/timeDialog.js',
+  'src/ui/timeGrid.js',
   'src/ui/todoView.js',
-  'src/ui/weekView.js',
 ];
 const CACHED_URLS = new Set(FILES.map((file) => new URL(file, self.registration.scope).href));
 

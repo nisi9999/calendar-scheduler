@@ -5,7 +5,10 @@ import { toRange } from './time.js';
 export const TODO_KEY = 'csTodoId';
 const DONE_MARK = '【完了】';
 
-export const linkTo = (todoId) => ({ extendedProperties: { private: { [TODO_KEY]: todoId } } });
+// Googleの検索は値まで一致させる必要があるため、まとめて探すための共通の印も付けます。
+export const LINKED_KEY = 'csLinked';
+
+export const linkTo = (todoId) => ({ extendedProperties: { private: { [TODO_KEY]: todoId, [LINKED_KEY]: '1' } } });
 export const linkedTodoId = (event) => event.extendedProperties?.private?.[TODO_KEY];
 
 /** To Doのidから予定を引ける表を作ります。1つのTo Doに複数あれば、いちばん早い予定を選びます。 */
