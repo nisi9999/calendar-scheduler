@@ -188,7 +188,7 @@ async function chooseScope(event, message) {
 }
 
 /** 重なる予定があれば知らせ、それでも保存するかを確かめます。保存してよければ true です。 */
-async function confirmConflicts(values, event, scope) {
+export async function confirmConflicts(values, event, scope, cancel = '入力に戻る') {
   if (values.free) return true;
   let ranges = candidateRanges(values);
   let others;
@@ -216,7 +216,7 @@ async function confirmConflicts(values, event, scope) {
     return `・${formatDayHeader(start)} ${formatEventTime(e, toYmd(start))} ${e.summary || '（タイトルなし）'}`;
   });
   if (conflicts.length > 3) lines.push(`ほか${conflicts.length - 3}件`);
-  return confirmDialog(`⚠ 同じ時間に予定があります。\n${lines.join('\n')}`, { ok: 'それでも保存', cancel: '入力に戻る' });
+  return confirmDialog(`⚠ 同じ時間に予定があります。\n${lines.join('\n')}`, { ok: 'それでも保存', cancel });
 }
 
 /** 繰り返しの設定欄です。 */

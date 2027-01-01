@@ -7,7 +7,13 @@ import { mountEventsView } from './ui/eventsView.js';
 import { mountFreeView } from './ui/freeView.js';
 import { mountTodoView } from './ui/todoView.js';
 import { mountSettingsView } from './ui/settingsView.js';
-import { onEventSaved, restoreDraft } from './ui/eventForm.js';
+import { mountWeekView, focusWeek } from './ui/weekView.js';
+import { confirmConflicts, onEventSaved, restoreDraft } from './ui/eventForm.js';
+import { formatDayHeader } from './ui/format.js';
+import { whenDragEnds } from './ui/dragTodo.js';
+import { scheduleTodo } from './scheduling.js';
+import { PANES, choosePane, validPanes } from './logic/panes.js';
+import { toRange } from './logic/time.js';
 
 const TABS = [
   { id: 'events', label: '予定', icon: '▤', mount: mountEventsView },
@@ -18,22 +24,108 @@ const TABS = [
 // しばらく離れてから戻ったときに、最新の内容を読み込み直すまでの間隔です。
 const STALE_MS = 30 * 1000;
 
+// iPadの横向きは左右2画面、縦向きは予定だけを週間カレンダーにします。
+// 高さも条件に入れて、iPhoneを横にしたときは今までの画面のままにします。
+const twoPanes = matchMedia('(min-width: 1000px) and (min-height: 600px)');
+const wide = matchMedia('(min-width: 740px) and (min-height: 600px)');
+const PANES_KEY = 'cs.panes';
+
 const view = document.getElementById('view');
+const side = document.getElementById('side');
 const reloadButton = document.getElementById('reload');
-let current = null;
+let mounted = []; // 今出ている画面
+let currentTab = TABS[0];
+let panes = readPanes();
 let lastRefresh = 0;
 let refreshing = null;
 
+const tabOf = (id) => TABS.find((tab) => tab.id === id);
+const updateAll = () => mounted.forEach((screen) => screen.update());
+
+function readPanes() {
+  try {
+    return validPanes(JSON.parse(localStorage.getItem(PANES_KEY)));
+  } catch {
+    return validPanes(null);
+  }
+}
+
+/** 画面の幅に合わせて、1画面か左右2画面かを切り替えます。 */
+function applyLayout() {
+  document.body.classList.toggle('two', twoPanes.matches);
+  side.hidden = !twoPanes.matches;
+  side.replaceChildren();
+  if (twoPanes.matches) showPanes();
+  else showTab(currentTab);
+}
+
 function showTab(tab) {
+  currentTab = tab;
   document.getElementById('title').textContent = tab.label;
   for (const button of document.getElementById('tabs').children) {
     button.setAttribute('aria-current', button.dataset.tab === tab.id ? 'page' : 'false');
   }
+  const week = wide.matches && tab.id === 'events';
+  document.body.classList.toggle('week-on', week);
   view.replaceChildren();
   window.scrollTo(0, 0);
-  current = tab.mount(view);
-  current.update();
+  mounted = [week ? mountWeekView(view) : mountScreen(tab, view)];
+  updateAll();
 }
+
+const mountScreen = (tab, container, options) => tab.mount(container, { onEventsChanged: refreshAfterSave, ...options });
+
+function showPanes() {
+  document.body.classList.remove('week-on');
+  document.getElementById('title').textContent = formatDayHeader(new Date());
+  mounted = [mountPane('left', view), mountPane('right', side)];
+  updateAll();
+}
+
+/** 片側に、切り替えボタンと中身を並べます。 */
+function mountPane(name, container) {
+  const body = h('div', { class: 'pane-body' });
+  container.replaceChildren(
+    h('div', { class: 'switcher', role: 'group', 'aria-label': name === 'left' ? '左の画面' : '右の画面' },
+      PANES[name].map((id) => h('button', {
+        type: 'button',
+        'aria-pressed': String(panes[name] === id),
+        onclick: () => setPane(name, id),
+      }, tabOf(id).label))),
+    body);
+  // 右は幅が狭いので、予定はマス目ではなく一覧で出します。
+  if (name === 'left' && panes.left === 'events') return mountWeekView(body);
+  return mountScreen(tabOf(panes[name]), body, { planner: panes.left === 'events' && planner });
+}
+
+function setPane(name, id) {
+  if (panes[name] === id) return;
+  const before = panes;
+  panes = choosePane(panes, name, id);
+  localStorage.setItem(PANES_KEY, JSON.stringify(panes));
+  // 変わらない側に入力の途中の文字があっても消えないよう、できるだけ片側だけを作り直します。
+  const plannerChanged = (before.left === 'events') !== (panes.left === 'events') && panes.right === 'todo';
+  if (before.left !== panes.left) mounted[0] = mountPane('left', view);
+  if (before.right !== panes.right || plannerChanged) mounted[1] = mountPane('right', side);
+  updateAll();
+}
+
+const planner = {
+  async onDrop(todo, start) {
+    try {
+      const confirm = (values, event, scope) => confirmConflicts(values, event, scope, 'やめる');
+      showNotice(h('span', {}, `「${todo.title}」を予定に入れています…`));
+      if (await scheduleTodo(todo, start, confirm)) await refreshAfterSave();
+      else showNotice();
+    } catch (error) {
+      showError(error);
+    }
+  },
+  onJump(event) {
+    focusWeek(toRange(event).start);
+    updateAll();
+  },
+};
 
 /** 予定とTo Doを読み込み直します。片方が失敗しても、もう片方は表示します。 */
 function refresh() {
@@ -48,8 +140,15 @@ async function doRefresh() {
   const failed = results.find((result) => result.status === 'rejected');
   if (failed) showError(failed.reason);
   else showNotice();
-  current.update();
+  await whenDragEnds();
+  updateAll();
   reloadButton.classList.remove('spinning');
+}
+
+/** 保存したあとの読み込み直しです。先に始まっていた読み込みには保存した内容が入らないため、終わるのを待ってから読みます。 */
+async function refreshAfterSave() {
+  await refreshing;
+  await refresh();
 }
 
 function showLogin() {
@@ -70,8 +169,10 @@ function start() {
   document.getElementById('tabs').append(...TABS.map((tab) =>
     h('button', { type: 'button', 'data-tab': tab.id, onclick: () => showTab(tab) },
       h('span', { class: 'tab-icon', 'aria-hidden': 'true' }, tab.icon), tab.label)));
-  showTab(TABS[0]);
-  onEventSaved(refresh);
+  applyLayout();
+  twoPanes.addEventListener('change', applyLayout);
+  wide.addEventListener('change', applyLayout);
+  onEventSaved(refreshAfterSave);
   reloadButton.addEventListener('click', refresh);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && Date.now() - lastRefresh > STALE_MS) refresh();

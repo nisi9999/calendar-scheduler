@@ -3,6 +3,7 @@
   color-scheme: light dark;
   --bg: #f5f4f0; --card: #fff; --text: #1f2326; --sub: #676c70; --line: #dfddd6;
   --accent: #1d5c52; --on-accent: #fff; --soft: #e2ece9; --danger: #b3261e; --warn: #8a4b00; --warn-bg: #fff0d9;
+  --hour: 52px; /* 週間カレンダーの1時間の高さ（weekView.js の HOUR_HEIGHT と同じ値にします） */
   --tabs-height: calc(58px + env(safe-area-inset-bottom));
 }
 @media (prefers-color-scheme: dark) {
@@ -156,3 +157,65 @@ summary::-webkit-details-marker { display: none; }
 .document h2 { font-size: 17px; margin-top: 12px; }
 .document ul { list-style: disc; padding-left: 1.4em; display: grid; gap: 6px; }
 .document a { color: var(--accent); }
+
+/* ---- 週間カレンダー（iPadなど広い画面） ---- */
+.week-on .top { max-width: none; padding-inline: 20px; }
+.week-on main { max-width: none; padding: 0 20px; }
+.week { display: flex; flex-direction: column; height: calc(100dvh - 64px - env(safe-area-inset-top) - var(--tabs-height)); }
+.week-on:has(.notice:not([hidden])) .week { height: calc(100dvh - 132px - env(safe-area-inset-top) - var(--tabs-height)); }
+.week-bar { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; }
+.week-bar h2 { flex: 1; font-size: 17px; margin-left: 6px; }
+.week-bar .small { width: 44px; font-size: 22px; }
+.week-scroll { flex: 1; min-height: 0; overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px 14px 0 0; }
+.week-head { position: sticky; top: 0; z-index: 1; background: var(--card); border-bottom: 1px solid var(--line); }
+.week-dates, .week-allday, .week-body { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); }
+.week-date { margin: 6px 4px; padding: 3px 0; text-align: center; font-size: 14px; font-weight: 600; border-radius: 14px; }
+.week-date.is-today { background: var(--accent); color: var(--on-accent); }
+.week-allday { grid-auto-flow: row dense; gap: 2px 0; padding-bottom: 4px; min-height: 32px; }
+.week-label { grid-column: 1; grid-row: 1; font-size: 12px; color: var(--sub); text-align: right; padding: 6px 8px 0 0; }
+.week-chip { display: block; min-height: 30px; margin: 0 2px; padding: 3px 7px; border: 0; border-left: 4px solid var(--accent); border-radius: 7px; background: var(--soft); color: var(--text); font-size: 13px; line-height: 1.35; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.week-chip.other { --chip: #7a5ca8; border-left-color: var(--chip); background: color-mix(in srgb, var(--chip) 20%, var(--card)); }
+.week-hours span { display: block; height: var(--hour); padding-right: 8px; text-align: right; font-size: 12px; color: var(--sub); line-height: 1; transform: translateY(-6px); }
+.week-day { position: relative; height: calc(var(--hour) * 24); border-left: 1px solid var(--line); cursor: pointer; background: repeating-linear-gradient(transparent 0 calc(var(--hour) - 1px), var(--line) calc(var(--hour) - 1px) var(--hour)); }
+.week-event { position: absolute; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; min-height: 0; margin: 0 1px; white-space: normal; }
+.week-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.week-time { display: block; font-size: 11px; color: var(--sub); }
+.week-now { position: absolute; inset-inline: 0; height: 2px; background: var(--danger); pointer-events: none; }
+.week-drop { position: absolute; inset-inline: 1px; height: var(--hour); padding: 3px 7px; border: 2px dashed var(--accent); border-radius: 7px; background: var(--soft); color: var(--accent); font-size: 13px; font-weight: 600; pointer-events: none; }
+
+/* ---- 左右2画面（iPadの横向き） ---- */
+.two {
+  display: grid; height: 100dvh; overflow: hidden;
+  grid-template: "top top" auto "notice notice" auto "view side" minmax(0, 1fr) / minmax(0, 1fr) clamp(320px, 32%, 420px);
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.two .top { grid-area: top; width: 100%; max-width: none; padding-inline: 20px; }
+.two .notice { grid-area: notice; max-width: none; width: calc(100% - 40px); }
+.two .tabs { display: none; }
+.two main, .two aside { display: flex; flex-direction: column; min-width: 0; min-height: 0; width: 100%; max-width: none; padding: 0 20px; }
+.two main { grid-area: view; }
+.two aside { grid-area: side; border-left: 1px solid var(--line); }
+.switcher { display: flex; flex: none; gap: 4px; margin-bottom: 12px; padding: 4px; border-radius: 26px; background: var(--line); }
+.switcher button { flex: 1; padding: 0 8px; border: 0; border-radius: 22px; background: none; color: var(--sub); white-space: nowrap; }
+.switcher [aria-pressed="true"] { background: var(--card); color: var(--accent); font-weight: 700; }
+.pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+.pane-body:has(> .week) { overflow: hidden; padding-bottom: 0; }
+.two .week { height: 100%; }
+.two .add { position: sticky; right: auto; bottom: 0; width: 100%; }
+
+.planned { flex: none; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.grip {
+  flex: none; display: flex; align-items: center; justify-content: center; align-self: stretch; width: 44px;
+  color: var(--sub); font-size: 20px; cursor: grab;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.drag-ghost {
+  position: fixed; z-index: 3; top: -52px; left: -40px; max-width: 240px; padding: 8px 14px; border-radius: 12px;
+  background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 6px 18px rgb(0 0 0 / .3);
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none;
+}
+/* 予定に入れた日時は、長い名前を狭めないよう次の行に出します。 */
+.two .todo { flex-wrap: wrap; }
+.two .check { flex: none; }
+.two .todo .event { flex: 1; width: 0; }
+.two .planned { order: 1; flex: 0 0 100%; justify-content: flex-start; margin-top: -8px; padding-left: 56px; }

@@ -41,6 +41,7 @@ const FILES = [
   'src/logic/week.js',
   'src/ui/confirm.js',
   'src/ui/dom.js',
+  'src/ui/dragTodo.js',
   'src/ui/eventForm.js',
   'src/ui/eventsView.js',
   'src/ui/format.js',
@@ -48,6 +49,7 @@ const FILES = [
   'src/ui/notice.js',
   'src/ui/settingsView.js',
   'src/ui/todoView.js',
+  'src/ui/weekView.js',
 ];
 const CACHED_URLS = new Set(FILES.map((file) => new URL(file, self.registration.scope).href));
 

@@ -27,8 +27,9 @@ export async function scheduleTodo(todo, start, confirm) {
   const times = defaultValues({ start, end: new Date(start.getTime() + length) });
   const values = {
     ...times,
-    ...(event && { title: event.summary, free: isTimed && eventToValues(event).free }),
-    ...(!event && { title: todo.title }),
+    title: todo.title,
+    // 終日から移すときは「空き」扱いを引き継がず、時間をふさぐ予定にします。
+    free: Boolean(isTimed && eventToValues(event).free),
   };
   if (!(await confirm(values, event ?? null, 'this'))) return false;
 

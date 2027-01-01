@@ -87,6 +87,8 @@ function calendarApi(method, url, body) {
   if (!eventId) {
     const min = new Date(url.searchParams.get('timeMin'));
     const max = new Date(url.searchParams.get('timeMax'));
+    const link = url.searchParams.get('privateExtendedProperty')?.split('=');
+    if (link) return [200, { items: list.filter((e) => e.extendedProperties?.private?.[link[0]] === link[1]) }];
     return [200, { items: list.flatMap(instances).filter((e) => { const r = toRange(e); return r.start < max && r.end > min; }) }];
   }
   const master = list.find((e) => e.id === eventId);

@@ -1,0 +1,97 @@
+// To Doの「⠿」をつかんで、週間カレンダーのマス目に落とす操作です。
+// 指・Apple Pencil・マウスのどれでも同じように動くよう、ポインターイベントで作っています。
+import { h } from './dom.js';
+import { HOUR_HEIGHT } from './weekView.js';
+import { formatTime } from './format.js';
+import { slotAt } from '../logic/week.js';
+import { jstDate } from '../logic/time.js';
+
+// マス目の上下の端に近づけたとき、自動で送り始める距離と速さです。
+const EDGE = 48;
+const SCROLL_STEP = 8;
+
+let finished = Promise.resolve();
+/** ドラッグ中なら、終わるまで待ちます。途中で一覧を作り直して操作が途切れるのを防ぎます。 */
+export const whenDragEnds = () => finished;
+
+/** つかむ部分を作ります。落とした場所の日時を onDrop に渡します。 */
+export function dragGrip(todo, onDrop) {
+  return h('span', {
+    class: 'grip',
+    title: 'カレンダーへドラッグして予定に入れる',
+    'aria-hidden': 'true',
+    onpointerdown: (e) => { if (e.isPrimary && e.button === 0) startDrag(e, todo, onDrop); },
+  }, '⠿');
+}
+
+function startDrag(e, todo, onDrop) {
+  e.preventDefault();
+  const { pointerId } = e;
+  let finish;
+  finished = new Promise((resolve) => { finish = resolve; });
+  const ghost = h('div', { class: 'drag-ghost' }, todo.title);
+  const preview = h('div', { class: 'week-drop' });
+  const scroller = document.querySelector('.week-scroll');
+  let point = { x: e.clientX, y: e.clientY };
+  let start = null;
+  let frame = 0;
+  document.body.append(ghost);
+
+  /** 指の下にあるマスを調べ、入る場所を見せます。マス目の外なら何も選びません。 */
+  function locate() {
+    ghost.style.transform = `translate(${point.x}px, ${point.y}px)`;
+    const column = document.elementFromPoint(point.x, point.y)?.closest('.week-day');
+    if (!column) {
+      start = null;
+      preview.remove();
+      return;
+    }
+    const minutes = slotAt(point.y - column.getBoundingClientRect().top, HOUR_HEIGHT);
+    start = new Date(jstDate(column.dataset.ymd).getTime() + minutes * 60000);
+    preview.style.top = `${(minutes / 60) * HOUR_HEIGHT}px`;
+    preview.textContent = `${formatTime(start)}〜`;
+    if (preview.parentNode !== column) column.append(preview);
+  }
+
+  function tick() {
+    const box = scroller?.getBoundingClientRect();
+    if (box && point.x > box.left && point.x < box.right) {
+      if (point.y > box.bottom - EDGE) scroller.scrollTop += SCROLL_STEP;
+      // 上の端は、日付の見出しの分だけ下げて判断します。
+      else if (point.y < box.top + scroller.querySelector('.week-head').offsetHeight + EDGE / 2) scroller.scrollTop -= SCROLL_STEP;
+    }
+    locate();
+    frame = requestAnimationFrame(tick);
+  }
+
+  function move(event) {
+    if (event.pointerId === pointerId) point = { x: event.clientX, y: event.clientY };
+  }
+  function end(event) {
+    if (event.pointerId !== pointerId) return;
+    if (event.type === 'pointerup') {
+      move(event);
+      locate();
+    } else start = null;
+    stop();
+    if (start) onDrop(todo, start);
+  }
+  function cancelByKey(event) {
+    if (event.key === 'Escape') stop();
+  }
+  function stop() {
+    cancelAnimationFrame(frame);
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', end);
+    removeEventListener('pointercancel', end);
+    removeEventListener('keydown', cancelByKey);
+    ghost.remove();
+    preview.remove();
+    finish();
+  }
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', end);
+  addEventListener('pointercancel', end);
+  addEventListener('keydown', cancelByKey);
+  tick();
+}

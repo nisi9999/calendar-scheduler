@@ -1,14 +1,22 @@
 // To Doタブです。
 import { h, field } from './dom.js';
 import { confirmDialog } from './confirm.js';
-import { errorContent, showError, showNotice } from './notice.js';
-import { formatDayHeader } from './format.js';
+import { describeError, errorContent, showError, showNotice } from './notice.js';
+import { formatDayHeader, formatTime } from './format.js';
+import { dragGrip } from './dragTodo.js';
 import { data, loadTodos, saveCache } from '../data.js';
 import { addTodo, updateTodo, deleteTodo } from '../google/sheets.js';
 import { newTodo, sortTodos } from '../logic/todoRows.js';
-import { jstDate, toYmd } from '../logic/time.js';
+import { eventsByTodo } from '../logic/todoEvents.js';
+import { jstDate, toYmd, toRange } from '../logic/time.js';
+import { syncDone } from '../scheduling.js';
 
-export function mountTodoView(container) {
+/**
+ * planner は左右2画面のときだけ渡します。
+ * onDrop(todo, start) … カレンダーに落としたとき　onJump(event) … 予定の日時を押したとき
+ * onEventsChanged は、完了の印で予定の名前が変わったときに呼びます。
+ */
+export function mountTodoView(container, { planner, onEventsChanged = () => {} } = {}) {
   const title = h('input', { type: 'text', placeholder: 'やることを追加', 'aria-label': 'やること', autocomplete: 'off', enterKeyHint: 'done' });
   const due = h('input', { type: 'date' });
   const memo = h('input', { type: 'text', autocomplete: 'off' });
@@ -56,6 +64,13 @@ export function mountTodoView(container) {
       checkbox.checked = !done;
       checkbox.disabled = false;
       showError(error);
+      return;
+    }
+    try {
+      if (await syncDone(todo, done)) onEventsChanged();
+    } catch (error) {
+      // To Do自体は保存できているので、予定に反映できなかったことだけを伝えます。
+      showNotice(h('span', {}, `To Doは保存しましたが、予定の「【完了】」を変えられませんでした。${describeError(error)}`));
     }
   }
 
@@ -68,7 +83,8 @@ export function mountTodoView(container) {
     const todos = sortTodos(data.todos);
     const open = todos.filter((todo) => !todo.done);
     const done = todos.filter((todo) => todo.done);
-    const row = (todo) => renderTodo(todo, toggle, () => openEditor(todo, reload));
+    const planned = planner ? eventsByTodo(data.events) : new Map();
+    const row = (todo) => renderTodo(todo, toggle, () => openEditor(todo, reload), planner, planned.get(todo.id));
     openList.replaceChildren(open.length
       ? h('ul', { class: 'rows' }, open.map(row))
       : h('p', { class: 'empty' }, 'やることはありません。'));
@@ -79,7 +95,7 @@ export function mountTodoView(container) {
   return { update };
 }
 
-function renderTodo(todo, toggle, edit) {
+function renderTodo(todo, toggle, edit, planner, event) {
   const checkbox = h('input', { type: 'checkbox', checked: todo.done, 'aria-label': `${todo.title}を完了にする`, onchange: () => toggle(todo, checkbox) });
   const isLate = !todo.done && todo.due && todo.due < toYmd(new Date());
   return h('li', { class: todo.done ? 'todo done' : 'todo' },
@@ -88,7 +104,16 @@ function renderTodo(todo, toggle, edit) {
       h('span', { class: 'what' },
         h('span', { class: 'name' }, todo.title),
         todo.due && h('span', { class: isLate ? 'overlap' : 'sub due' }, `${formatDayHeader(jstDate(todo.due))}${isLate ? ' 期限切れ' : 'まで'}`),
-        todo.memo && h('span', { class: 'sub' }, todo.memo))));
+        todo.memo && h('span', { class: 'sub' }, todo.memo))),
+    event && h('button', { type: 'button', class: 'planned', 'aria-label': `予定を見る（${formatPlanned(event)}）`, onclick: () => planner.onJump(event) }, `↗ ${formatPlanned(event)}`),
+    planner && !todo.done && dragGrip(todo, planner.onDrop));
+}
+
+/** 予定に入れた日時を「1/5 11:00」の形にします。 */
+function formatPlanned(event) {
+  const { start } = toRange(event);
+  const [, month, day] = toYmd(start).split('-').map(Number);
+  return `${month}/${day}${event.start.date ? '' : ` ${formatTime(start)}`}`;
 }
 
 function openEditor(todo, reload) {

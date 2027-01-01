@@ -40,7 +40,8 @@ function renderEvent(event, ymd, isOverlapping) {
       sub && h('span', { class: 'sub' }, sub)));
 }
 
-function openEvent(event) {
+/** 予定を押したときの画面を開きます。変更できる予定なら変更画面、できなければ中身を見るだけの画面です。 */
+export function openEvent(event) {
   if (canEdit(event, selfEmail())) openEventForm({ event });
   else openDetail(event);
 }
