@@ -1,6 +1,7 @@
 // Googleカレンダーの読み書きです。
 import { CALENDAR_API } from '../config.js';
 import { googleJson } from './api.js';
+import { TODO_KEY } from '../logic/todoEvents.js';
 import { toRange, toYmd, toHm, jstDate, addDays } from '../logic/time.js';
 
 const eventsUrl = (calendarId) => `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events`;
@@ -56,6 +57,14 @@ export async function listEvents(from, to, calendars) {
       }));
   }));
   return lists.flat().sort((a, b) => toRange(a).start - toRange(b).start);
+}
+
+/** To Doと結び付いた予定を探します。画面に出ている期間の外にある予定も見つかります。 */
+export async function findEventsByTodo(calendarId, todoId) {
+  const events = await listAll(eventsUrl(calendarId), { privateExtendedProperty: `${TODO_KEY}=${todoId}` });
+  return events
+    .filter((event) => event.status !== 'cancelled')
+    .map((event) => ({ ...event, calendarId }));
 }
 
 export function createEvent(calendarId, body) {
