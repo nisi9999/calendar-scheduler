@@ -251,3 +251,5 @@ main:has(> .memo-view .memo-bar) { padding-bottom: calc(var(--tabs-height) + 16p
 /* ---- Claudeに頼む ---- */
 .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .presets button { border-radius: 22px; font-size: 15px; }
+.presets ~ .buttons > .primary { flex: 1 0 100%; }
+.presets ~ .buttons > * { white-space: nowrap; }
