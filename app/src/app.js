@@ -1,13 +1,19 @@
 // アプリの入り口です。タブの切り替えと、データの読み込みのタイミングを受け持ちます。
 import { captureSessionFromHash, hasSession, startLogin } from './auth.js';
-import { data, loadEvents } from './data.js';
+import { data, loadEvents, loadTodos } from './data.js';
 import { h } from './ui/dom.js';
 import { showNotice, showError } from './ui/notice.js';
 import { mountEventsView } from './ui/eventsView.js';
+import { mountFreeView } from './ui/freeView.js';
+import { mountTodoView } from './ui/todoView.js';
+import { mountSettingsView } from './ui/settingsView.js';
 import { onEventSaved, restoreDraft } from './ui/eventForm.js';
 
 const TABS = [
   { id: 'events', label: '予定', icon: '▤', mount: mountEventsView },
+  { id: 'free', label: '空き時間', icon: '◷', mount: mountFreeView },
+  { id: 'todo', label: 'To Do', icon: '☑', mount: mountTodoView },
+  { id: 'settings', label: '設定', icon: '⚙︎', mount: mountSettingsView },
 ];
 // しばらく離れてから戻ったときに、最新の内容を読み込み直すまでの間隔です。
 const STALE_MS = 30 * 1000;
@@ -38,7 +44,7 @@ function refresh() {
 async function doRefresh() {
   reloadButton.classList.add('spinning');
   lastRefresh = Date.now();
-  const results = await Promise.allSettled([loadEvents()]);
+  const results = await Promise.allSettled([loadEvents(), loadTodos()]);
   const failed = results.find((result) => result.status === 'rejected');
   if (failed) showError(failed.reason);
   else showNotice();

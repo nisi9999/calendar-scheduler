@@ -123,3 +123,29 @@ input[type=checkbox] { width: 24px; height: 24px; margin: 0; accent-color: var(-
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .buttons > * { flex: 1; }
 .buttons > .primary { flex: 2; }
+
+.pair.even > * { flex: 1; min-width: 0; }
+.pair.even + .pair.even { margin-bottom: 14px; }
+.slot { align-items: center; }
+.slot .name { font-variant-numeric: tabular-nums; }
+.slot .sub { flex: 1; }
+.plus { color: var(--accent); font-size: 20px; }
+
+summary { min-height: 44px; display: flex; align-items: center; color: var(--sub); cursor: pointer; }
+summary::before { content: "▸"; margin-right: 6px; }
+details[open] > summary::before { content: "▾"; }
+summary::-webkit-details-marker { display: none; }
+.todo-add { margin-bottom: 8px; }
+.todo-add-row { display: flex; gap: 8px; }
+.todo-add-row button { flex: none; }
+.todo { display: flex; align-items: center; }
+.todo .event { padding-left: 4px; }
+.check { display: flex; align-items: center; justify-content: center; align-self: stretch; width: 52px; cursor: pointer; }
+.todo .due { flex-basis: auto; }
+.todo.done .name { text-decoration: line-through; color: var(--sub); }
+.done-box { margin-top: 16px; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; display: grid; gap: 10px; }
+.card h2 { font-size: 16px; }
+.card .field { margin: 0; }
+.card input { background: var(--bg); }
