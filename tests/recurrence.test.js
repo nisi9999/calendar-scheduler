@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { buildRRule } from '../app/src/logic/recurrence.js';
+import { buildRRule, expandDates } from '../app/src/logic/recurrence.js';
 
 test('毎日・10回', () => {
   expect(buildRRule({ freq: 'DAILY', count: 10 })).toBe('RRULE:FREQ=DAILY;COUNT=10');
@@ -16,4 +16,14 @@ test('終日予定の終わりの日は日付だけで表す', () => {
 });
 test('終わりの指定が無ければエラー', () => {
   expect(() => buildRRule({ freq: 'DAILY' })).toThrow('終わり');
+});
+
+test('繰り返しの日付: 毎日・回数', () => {
+  expect(expandDates({ freq: 'DAILY', count: 3 }, '2027-01-30')).toEqual(['2027-01-30', '2027-01-31', '2027-02-01']);
+});
+test('繰り返しの日付: 毎月31日は、31日が無い月を飛ばす', () => {
+  expect(expandDates({ freq: 'MONTHLY', count: 3 }, '2027-01-31')).toEqual(['2027-01-31', '2027-03-31', '2027-05-31']);
+});
+test('繰り返しの日付: 長すぎる場合は1年で打ち切る', () => {
+  expect(expandDates({ freq: 'DAILY', until: '2040-01-01' }, '2027-01-01')).toHaveLength(366);
 });

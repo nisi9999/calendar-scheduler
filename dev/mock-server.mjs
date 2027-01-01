@@ -1,0 +1,173 @@
+// 手元で画面を確かめるための開発用サーバーです（公開はしません）。
+// 本物のGoogleの代わりに、メモリ上の予定とTo Doを返します。再起動すると元に戻ります。
+//   node dev/mock-server.mjs  →  http://localhost:8788
+//   /__dev/expire   … ログイン切れを再現します
+//   /__dev/state    … 保存されている中身と、変更の記録を見ます
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expandDates } from '../app/src/logic/recurrence.js';
+import { toRange, toYmd, jstDate, addDays } from '../app/src/logic/time.js';
+
+const PORT = Number(process.env.PORT ?? 8788);
+const APP = fileURLToPath(new URL('../app/', import.meta.url));
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const ME = 'me@example.com';
+
+const today = toYmd(new Date());
+const day = (n) => addDays(today, n);
+const timed = (from, s, to, e) => ({ start: { dateTime: `${day(from)}T${s}:00+09:00` }, end: { dateTime: `${day(to)}T${e}:00+09:00` } });
+const mine = { organizer: { self: true }, creator: { email: ME }, htmlLink: 'https://calendar.google.com/' };
+
+const calendars = [
+  { id: ME, summary: ME, primary: true, accessRole: 'owner' },
+  { id: 'work', summary: '仕事', accessRole: 'owner' },
+  { id: 'holiday', summary: '日本の祝日', accessRole: 'reader' },
+];
+const events = {
+  [ME]: [
+    { id: 'move', summary: '夜行バスで移動', ...timed(3, '19:30', 4, '00:30'), ...mine },
+    { id: 'car', summary: '点検 引き渡し', location: '販売店', ...timed(7, '17:00', 7, '18:00'), ...mine },
+    { id: 'off', summary: '連休', start: { date: day(-3) }, end: { date: day(3) }, transparency: 'transparent', ...mine },
+    { id: 'party', summary: '食事会', description: '<b>19時集合</b><br>駅前', ...timed(8, '19:00', 8, '21:00'), ...mine, attendees: [{ email: ME }, { email: 'friend@example.com' }] },
+    { id: 'gym', summary: 'ジム', ...timed(1, '10:00', 1, '11:00'), ...mine, recurrence: ['RRULE:FREQ=WEEKLY;COUNT=5'] },
+  ],
+  work: [{ id: 'mtg', summary: '打ち合わせ', ...timed(7, '17:30', 7, '18:30'), ...mine }],
+  holiday: [{ id: 'hol', summary: '祝日の例', start: { date: day(10) }, end: { date: day(11) }, transparency: 'transparent', ...mine }],
+};
+const HEADER = ['id', 'title', 'done', 'due', 'memo', 'created_at', 'done_at'];
+let rows = [
+  HEADER,
+  ['t1', '牛乳を買う', 'FALSE', day(1), '低脂肪', '2027-01-01T00:00:00Z', ''],
+  [],
+  ['', 'Claudeが足した行', '', '', '', '', ''],
+  ['t2', '年賀状', 'TRUE', '', '', '2026-12-20T00:00:00Z', '2026-12-25T00:00:00Z'],
+];
+let sessionValid = true;
+let nextId = 1;
+const log = [];
+
+/** 繰り返し予定を1回ずつに分けます。個別に変更・削除した回（exceptions）も反映します。 */
+function instances(event) {
+  if (!event.recurrence) return [event];
+  const rule = Object.fromEntries(event.recurrence[0].replace('RRULE:', '').split(';').map((p) => p.split('=')));
+  const { start, end } = toRange(event);
+  const first = toYmd(start);
+  const until = rule.UNTIL?.replace(/^(\d{4})(\d\d)(\d\d).*/, '$1-$2-$3');
+  return expandDates({ freq: rule.FREQ, byDay: rule.BYDAY?.split(','), until, count: Number(rule.COUNT) }, first).map((ymd) => {
+    const id = `${event.id}_${ymd.replaceAll('-', '')}`;
+    const shift = jstDate(ymd) - jstDate(first);
+    const move = (date) => new Date(date.getTime() + shift);
+    const times = event.start.date
+      ? { start: { date: toYmd(move(start)) }, end: { date: toYmd(move(end)) } }
+      : { start: { dateTime: move(start).toISOString() }, end: { dateTime: move(end).toISOString() } };
+    const { recurrence, exceptions, ...rest } = event;
+    return { ...rest, ...times, id, recurringEventId: event.id, ...exceptions?.[id] };
+  }).filter((e) => e.status !== 'cancelled');
+}
+const merge = (target, patch) => {
+  for (const [key, value] of Object.entries(patch)) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      target[key] = { ...target[key], ...value };
+      for (const k of Object.keys(target[key])) if (target[key][k] === null) delete target[key][k];
+    } else target[key] = value;
+  }
+};
+
+function calendarApi(method, url, body) {
+  const [, calendarId, , eventId] = url.pathname.match(/calendars\/([^/]+)\/events(\/(.+))?$/).map((s) => s && decodeURIComponent(s));
+  const list = events[calendarId];
+  if (method === 'POST') {
+    const created = { id: `new${nextId++}`, ...mine, ...body };
+    list.push(created);
+    return [200, created];
+  }
+  if (!eventId) {
+    const min = new Date(url.searchParams.get('timeMin'));
+    const max = new Date(url.searchParams.get('timeMax'));
+    return [200, { items: list.flatMap(instances).filter((e) => { const r = toRange(e); return r.start < max && r.end > min; }) }];
+  }
+  const master = list.find((e) => e.id === eventId);
+  const instance = list.flatMap(instances).find((e) => e.id === eventId);
+  if (!master && !instance) return [404, { error: { message: 'Not Found' } }];
+  if (method === 'GET') return [200, master ?? instance];
+  if (master) {
+    if (method === 'DELETE') list.splice(list.indexOf(master), 1);
+    else merge(master, body);
+  } else {
+    const parent = list.find((e) => e.id === instance.recurringEventId);
+    parent.exceptions ??= {};
+    const exception = (parent.exceptions[eventId] ??= { start: instance.start, end: instance.end });
+    if (method === 'DELETE') exception.status = 'cancelled';
+    else merge(exception, body);
+  }
+  return method === 'DELETE' ? [204] : [200, {}];
+}
+
+function sheetsApi(method, url, body) {
+  const path = decodeURIComponent(url.pathname);
+  if (path.endsWith('/values:batchUpdate')) {
+    for (const { range, values } of body.data) rows[Number(range.match(/A(\d+)$/)[1]) - 1][0] = values[0][0];
+  } else if (path.endsWith(':batchUpdate')) {
+    for (const { appendCells, deleteDimension } of body.requests) {
+      if (appendCells) rows.push(appendCells.rows[0].values.map((v) => v.userEnteredValue.stringValue));
+      if (deleteDimension) rows.splice(deleteDimension.range.startIndex, 1);
+    }
+  } else if (method === 'PUT') {
+    rows[Number(path.match(/A(\d+):G/)[1]) - 1] = body.values[0];
+  } else if (path.includes('/values/')) {
+    return [200, { values: rows }];
+  } else {
+    return [200, { sheets: [{ properties: { sheetId: 0, title: 'ToDo' } }] }];
+  }
+  return [200, {}];
+}
+
+async function route(request, url, body) {
+  const { pathname } = url;
+  if (pathname === '/auth/start') { sessionValid = true; return [302, null, { Location: '/#session=dev' }]; }
+  if (pathname === '/token') return sessionValid ? [200, { access_token: 'dev', expires_in: 3600 }] : [401, { error: 'relogin' }];
+  if (pathname === '/logout') return [204];
+  if (pathname === '/__dev/expire') { sessionValid = false; return [200, { sessionValid }]; }
+  if (pathname === '/__dev/state') return [200, { events, rows, log }];
+  if (/^\/(calendar|drive|sheets)\//.test(pathname)) {
+    if (!sessionValid) return [401, {}];
+    if (request.method !== 'GET') log.push({ method: request.method, path: decodeURIComponent(pathname), query: url.search, body });
+    if (pathname.startsWith('/drive/')) return [200, { files: [{ id: 'SHEET' }] }];
+    if (pathname.startsWith('/sheets/')) return sheetsApi(request.method, url, body);
+    return pathname.endsWith('calendarList') ? [200, { items: calendars }] : calendarApi(request.method, url, body);
+  }
+  return null;
+}
+
+const config = `export const WORKER_URL = ''; export const CALENDAR_API = '/calendar'; export const DRIVE_API = '/drive'; export const SHEETS_API = '/sheets';`;
+
+createServer(async (request, response) => {
+  const url = new URL(request.url, `http://localhost:${PORT}`);
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const text = Buffer.concat(chunks).toString();
+  const result = await route(request, url, text ? JSON.parse(text) : undefined);
+  if (result) {
+    const [status, body, headers = {}] = result;
+    response.writeHead(status, { 'Content-Type': 'application/json', ...headers });
+    response.end(body ? JSON.stringify(body) : undefined);
+    return;
+  }
+  const path = url.pathname === '/' ? '/index.html' : url.pathname;
+  const headers = { 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' };
+  if (path === '/src/config.js') {
+    response.writeHead(200, headers);
+    response.end(config);
+    return;
+  }
+  try {
+    const file = await readFile(join(APP, normalize(path)));
+    response.writeHead(200, headers);
+    response.end(file);
+  } catch {
+    response.writeHead(404);
+    response.end();
+  }
+}).listen(PORT, '127.0.0.1', () => console.log(`http://localhost:${PORT}`));

@@ -9,7 +9,7 @@ const EXPIRY_MARGIN_MS = 60 * 1000;
 /** ログインし直しが必要なときに投げるエラーです。 */
 export class ReloginRequired extends Error {
   constructor() {
-    super('ログインし直してください');
+    super('ログインが切れました');
     this.name = 'ReloginRequired';
   }
 }
