@@ -84,3 +84,19 @@ test('「すべて」の削除は繰り返しの元の予定を消す', async ()
   await cal.deleteEvent('work', 'm_1', 'all');
   expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: expect.stringContaining('/events/m?') });
 });
+test('カレンダー一覧がまだ空なら、読み直してから予定を探す（重なりの見落としを防ぐ）', async () => {
+  stubFetch([token, ['calendarList', () => json({ items: [{ id: 'work', summary: '仕事', accessRole: 'owner' }] })],
+    ['work/events', () => json({ items: [at('a', '2027-01-04T10:00:00+09:00')] })]]);
+  expect((await cal.listEvents(from, to, [])).map((e) => e.id)).toEqual(['a']);
+});
+test('無くなったカレンダー（404）は飛ばし、ほかの予定は表示する', async () => {
+  stubFetch([token, list,
+    ['holiday/events', () => json({}, 404)],
+    ['work/events', () => json({ items: [at('a', '2027-01-04T10:00:00+09:00')] })],
+    ['me@example.com/events', () => json({ items: [] })]]);
+  expect((await cal.listEvents(from, to)).map((e) => e.id)).toEqual(['a']);
+});
+test('404以外の失敗は、予定が足りないまま表示せずにエラーにする', async () => {
+  stubFetch([token, list, ['work/events', () => json({}, 500)], ['/events', () => json({ items: [] })]]);
+  await expect(cal.listEvents(from, to)).rejects.toMatchObject({ status: 500 });
+});

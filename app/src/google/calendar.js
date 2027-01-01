@@ -33,7 +33,7 @@ export async function listCalendars() {
 
 /** from〜to にかかる予定を、全カレンダーから集めて開始の早い順に返します。 */
 export async function listEvents(from, to, calendars) {
-  const targets = calendars ?? (await listCalendars());
+  const targets = calendars?.length ? calendars : await listCalendars();
   const lists = await Promise.all(targets.map(async (calendar) => {
     const events = await listAll(eventsUrl(calendar.id), {
       timeMin: from.toISOString(),
@@ -41,6 +41,10 @@ export async function listEvents(from, to, calendars) {
       singleEvents: 'true', // 繰り返し予定を1回ずつに分けて受け取ります。
       maxResults: '2500',
       timeZone: 'Asia/Tokyo',
+    }).catch((error) => {
+      // 購読元が無くなったカレンダーだけを飛ばします。ほかの失敗は見落としになるため隠しません。
+      if (error.status === 404) return [];
+      throw error;
     });
     return events
       .filter((event) => event.status !== 'cancelled')
