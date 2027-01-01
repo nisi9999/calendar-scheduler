@@ -56,14 +56,18 @@ npx wrangler@4 deploy
    - `https://www.googleapis.com/auth/userinfo.email`
    - `https://www.googleapis.com/auth/calendar`
    - `https://www.googleapis.com/auth/drive.file`
-5. 「対象（Audience）」で「**アプリを公開（Publish app）**」を押し、公開ステータスを **本番環境（In production）** にします。
+5. 「ブランディング（Branding）」で次を入れて保存します。空欄のままだと、次の公開ボタンが押せません。ロゴは付けません（審査が必要になることがあるため）。
+   - アプリのホームページ：`https://<GitHubのユーザー名>.github.io/calendar-scheduler/`
+   - プライバシー ポリシー：`https://<GitHubのユーザー名>.github.io/calendar-scheduler/privacy.html`
+   - 承認済みドメイン：`<GitHubのユーザー名>.github.io`
+6. 「対象（Audience）」で「**アプリを公開（Publish app）**」を押し、公開ステータスを **本番環境（In production）** にします。
    - 「テスト」のままだと7日ごとにログインが切れます。
    - 審査の申請はしません。自分だけが使うアプリなので、未確認のままで大丈夫です。
    - 本番にしても、メールアドレスが違う人はWorkerが断るので使えません。
-6. 「クライアント（Clients）」→「クライアントを作成」で、種類は **ウェブ アプリケーション**。
+7. 「クライアント（Clients）」→「クライアントを作成」で、種類は **ウェブ アプリケーション**。
    - 「承認済みのリダイレクト URI」に `<Worker URL>/auth/callback` を追加します。
    - 「承認済みの JavaScript 生成元」は空のままで構いません。
-7. 作成すると **クライアントID** と **クライアント シークレット** が出ます。
+8. 作成すると **クライアントID** と **クライアント シークレット** が出ます。
    シークレットは**この画面でしか見られない**ので、閉じずに手順4へ進みます。
 
 > **補足：** 手順3の途中で、対象に **個人用（Personal）** が選べる場合があります。作った本人だけが使える種類で、
@@ -120,9 +124,9 @@ URLは `https://<GitHubのユーザー名>.github.io/calendar-scheduler/` です
 
 | 症状 | 見るところ |
 |---|---|
-| `redirect_uri_mismatch` と出る | 手順3-6のURIが `<Worker URL>/auth/callback` と完全に同じか。反映に5分〜数時間かかることもあります |
+| `redirect_uri_mismatch` と出る | 手順3-7のURIが `<Worker URL>/auth/callback` と完全に同じか。反映に5分〜数時間かかることもあります |
 | 「このアカウントでは使えません」 | 手順4の `ALLOWED_EMAIL` と、選んだGoogleアカウント |
-| 7日くらいでログインが切れる | 手順3-5が「本番環境」か。切り替えたあとに一度ログインし直したか |
+| 7日くらいでログインが切れる | 手順3-6が「本番環境」か。切り替えたあとに一度ログインし直したか |
 | 「Googleとの通信に失敗しました（403）」 | 手順3-2のAPIが3つとも有効か |
 | 「通信できませんでした」が続く | `config.js` の `WORKER_URL` と、`wrangler.toml` の `APP_ORIGIN` |
-| 半年以上使わなかった | Googleがログインや登録を自動で無効にすることがあります。ログインし直すか、手順3-6からやり直します |
+| 半年以上使わなかった | Googleがログインや登録を自動で無効にすることがあります。ログインし直すか、手順3-7からやり直します |

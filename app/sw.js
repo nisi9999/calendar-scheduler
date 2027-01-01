@@ -11,6 +11,7 @@ const CACHE = PREFIX + VERSION;
 const FILES = [
   './',
   'index.html',
+  'privacy.html',
   'styles.css',
   'manifest.webmanifest',
   'icons/icon-180.png',

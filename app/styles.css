@@ -149,3 +149,10 @@ summary::-webkit-details-marker { display: none; }
 .card h2 { font-size: 16px; }
 .card .field { margin: 0; }
 .card input { background: var(--bg); }
+
+/* プライバシーポリシーなど、文章だけのページ */
+.document main { padding-top: calc(24px + env(safe-area-inset-top)); display: grid; gap: 12px; }
+.document h1 { font-size: 24px; }
+.document h2 { font-size: 17px; margin-top: 12px; }
+.document ul { list-style: disc; padding-left: 1.4em; display: grid; gap: 6px; }
+.document a { color: var(--accent); }

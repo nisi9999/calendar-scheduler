@@ -56,7 +56,8 @@ function showLogin() {
   document.body.classList.add('logged-out');
   view.replaceChildren(h('div', { class: 'welcome' },
     h('p', {}, 'Googleアカウントでログインすると、予定とTo Doを使えます。'),
-    h('button', { type: 'button', class: 'primary', onclick: startLogin }, 'Googleでログイン')));
+    h('button', { type: 'button', class: 'primary', onclick: startLogin }, 'Googleでログイン'),
+    h('a', { class: 'sub', href: './privacy.html' }, 'プライバシーポリシー')));
 }
 
 function start() {
