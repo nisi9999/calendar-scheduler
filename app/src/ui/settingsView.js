@@ -1,6 +1,7 @@
 // 設定タブです。
 import { h, field } from './dom.js';
 import { confirmDialog } from './confirm.js';
+import { themeCard } from './themeCard.js';
 import { errorContent } from './notice.js';
 import { formatDayHeader, formatTime } from './format.js';
 import { data, clearData } from '../data.js';
@@ -44,6 +45,7 @@ export function mountSettingsView(container) {
     h('section', { class: 'card' },
       h('h2', {}, '空き時間を探す時間帯'),
       h('div', { class: 'pair even' }, field('始まり', start), field('終わり', end)), message),
+    themeCard(),
     h('section', { class: 'card' },
       h('h2', {}, 'To Doの保存先'), sheet,
       h('p', { class: 'hint' }, 'Claudeも同じファイルを読み書きします。ファイル名とタブ名は変えないでください。')),

@@ -1,17 +1,30 @@
 /* 片手で押しやすいよう、押せるものは高さ44px以上にしています。 */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f5f4f0; --card: #fff; --text: #1f2326; --sub: #676c70; --line: #dfddd6;
   --accent: #1d5c52; --on-accent: #fff; --soft: #e2ece9; --danger: #b3261e; --warn: #8a4b00; --warn-bg: #fff0d9;
+  --other: #7a5ca8; /* メイン以外のカレンダーの予定 */
   --hour: 52px; /* 週間カレンダーの1時間の高さ（weekView.js の HOUR_HEIGHT と同じ値にします） */
   --tabs-height: calc(58px + env(safe-area-inset-bottom));
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #16181a; --card: #212427; --text: #eceae5; --sub: #a3a8ab; --line: #363a3d;
-    --accent: #7fc8b9; --on-accent: #0e2320; --soft: #28403b; --danger: #ff9a92; --warn: #ffc77d; --warn-bg: #3c2c14;
-  }
+/* 配色です。theme.js が <html> に data-color と data-dark を付けます。設定の色見本も同じ指定で塗ります。 */
+[data-color="green"] { --bg: #f5f4f0; --line: #dfddd6; --accent: #1d5c52; --soft: #e2ece9; }
+[data-color="blue"] { --bg: #f2f5f9; --line: #d8dfe7; --accent: #1f5a96; --soft: #dfe9f4; }
+[data-color="purple"] { --bg: #f6f4f9; --line: #dfdae7; --accent: #65489c; --soft: #e9e2f4; --other: #1d7268; }
+[data-color="pink"] { --bg: #faf4f5; --line: #ead9de; --accent: #a23a66; --soft: #f7e2ea; }
+[data-color="orange"] { --bg: #faf5ee; --line: #e8dccd; --accent: #96480f; --soft: #f7e6d5; }
+[data-color="mono"] { --bg: #f4f4f4; --line: #dcdcdc; --accent: #3a3f44; --soft: #e6e7e8; }
+[data-dark] {
+  color-scheme: dark;
+  --bg: #16181a; --card: #212427; --text: #eceae5; --sub: #a3a8ab; --line: #363a3d;
+  --accent: #7fc8b9; --on-accent: #0e2320; --soft: #28403b; --danger: #ff9a92; --warn: #ffc77d; --warn-bg: #3c2c14;
 }
+[data-dark][data-color="green"], [data-dark] [data-color="green"] { --accent: #7fc8b9; }
+[data-dark][data-color="blue"], [data-dark] [data-color="blue"] { --bg: #14181d; --card: #1f242a; --line: #343b43; --accent: #8bbcf0; --on-accent: #0d2238; --soft: #263a50; }
+[data-dark][data-color="purple"], [data-dark] [data-color="purple"] { --bg: #18161c; --card: #242129; --line: #3a3641; --accent: #c0a8ee; --on-accent: #241644; --soft: #3a3152; }
+[data-dark][data-color="pink"], [data-dark] [data-color="pink"] { --bg: #1b1617; --card: #282123; --line: #403638; --accent: #f0a3bf; --on-accent: #3d1023; --soft: #4c2b38; }
+[data-dark][data-color="orange"], [data-dark] [data-color="orange"] { --bg: #1a1714; --card: #27221d; --line: #3f3831; --accent: #f0b27c; --on-accent: #3a1d05; --soft: #493222; }
+[data-dark][data-color="mono"], [data-dark] [data-color="mono"] { --bg: #161616; --card: #222222; --line: #383838; --accent: #d0d4d8; --on-accent: #1c1f22; --soft: #3a3e42; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
@@ -182,7 +195,7 @@ summary::-webkit-details-marker { display: none; }
 .week-allday { grid-auto-flow: row dense; gap: 2px 0; padding-bottom: 4px; min-height: 32px; }
 .week-label { grid-column: 1; grid-row: 1; font-size: 12px; color: var(--sub); text-align: right; padding: 6px 8px 0 0; }
 .week-chip { display: block; min-height: 30px; margin: 0 2px; padding: 3px 7px; border: 0; border-left: 4px solid var(--accent); border-radius: 7px; background: var(--soft); color: var(--text); font-size: 13px; line-height: 1.35; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.week-chip.other { --chip: #7a5ca8; border-left-color: var(--chip); background: color-mix(in srgb, var(--chip) 20%, var(--card)); }
+.week-chip.other { --chip: var(--other); border-left-color: var(--chip); background: color-mix(in srgb, var(--chip) 20%, var(--card)); }
 .week-hours span { display: block; height: var(--hour); padding-right: 8px; text-align: right; font-size: 12px; color: var(--sub); line-height: 1; transform: translateY(-6px); }
 .week-day { position: relative; height: calc(var(--hour) * 24); border-left: 1px solid var(--line); cursor: pointer; background: repeating-linear-gradient(transparent 0 calc(var(--hour) - 1px), var(--line) calc(var(--hour) - 1px) var(--hour)); }
 .week-event { position: absolute; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; min-height: 0; margin: 0 1px; white-space: normal; }
@@ -262,3 +275,10 @@ main:has(> .memo-view .memo-bar) { padding-bottom: calc(var(--tabs-height) + 16p
 .presets button { border-radius: 22px; font-size: 15px; }
 .presets ~ .buttons > .primary { flex: 1 0 100%; }
 .presets ~ .buttons > * { white-space: nowrap; }
+
+/* ---- 設定の配色 ---- */
+.colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.colors button { display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding-inline: 12px; font-size: 15px; white-space: nowrap; }
+.colors button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+.swatch { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); }
+.card .switcher { margin-bottom: 8px; }
