@@ -1,0 +1,17 @@
+# Googleのログインを保つWorkerの設定です。手順は docs/setup.md をご覧ください。
+name = "calendar-scheduler-login"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# 秘密の値（GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / ALLOWED_EMAIL）は
+# このファイルには書かず、`wrangler secret put` で登録します。
+
+[vars]
+# 呼び出しを許可するサイト（末尾の / は付けません）
+APP_ORIGIN = "https://YOUR-GITHUB-NAME.github.io"
+# ログイン後に戻るアプリのページ（末尾の / を付けます）
+APP_URL = "https://YOUR-GITHUB-NAME.github.io/calendar-scheduler/"
+
+[[kv_namespaces]]
+binding = "SESSIONS"
+id = "YOUR-KV-ID"
