@@ -118,6 +118,27 @@ URLは `https://<GitHubのユーザー名>.github.io/calendar-scheduler/` です
 - [ ] 機内モードで開くと、最後に読んだ予定とTo Doが出る
 - [ ] Claudeに「To Doに○○を足して」と頼むと、アプリにも出る
 
+## 7. メモをNotionに保存できるようにする
+
+1. Notionに、メモ用の空のデータベースを1つ作ります（名前の例：`Calendar scheduler メモ`）。
+2. パソコンで https://app.notion.com/developers/connections を開き、「Developer connections」→「New connection」。
+3. 名前を `Calendar scheduler`、「Authentication method」を **API token** にして「Create connection」。
+4. 「Configuration」タブで、コンテンツの読み取り・更新・挿入（Read / Update / Insert content）を有効にします。ユーザー情報は不要です。
+5. 「Content access」タブ →「Edit access」で、**1のデータベースだけ**を選びます。
+6. `worker` フォルダで次を実行し、「Configuration」タブの API token を貼り付けます（貼り付けた文字は画面に出ません）。
+
+```bash
+npx wrangler@4 secret put NOTION_TOKEN
+```
+
+7. 続けて、データベースの中の「データソース」のIDを登録します（データベースのURLのIDとは別のものです）。
+
+```bash
+npx wrangler@4 secret put NOTION_MEMO_SOURCE
+```
+
+8. `npx wrangler@4 deploy` でサーバーを更新してから、アプリを公開します。
+
 ---
 
 ## 困ったとき
@@ -129,4 +150,5 @@ URLは `https://<GitHubのユーザー名>.github.io/calendar-scheduler/` です
 | 7日くらいでログインが切れる | 手順3-6が「本番環境」か。切り替えたあとに一度ログインし直したか |
 | 「Googleとの通信に失敗しました（403）」 | 手順3-2のAPIが3つとも有効か |
 | 「通信できませんでした」が続く | `config.js` の `WORKER_URL` と、`wrangler.toml` の `APP_ORIGIN` |
+| メモで「Notionにつながりません」 | 手順7-5で選んだデータベースと、手順7-6・7-7の値 |
 | 半年以上使わなかった | Googleがログインや登録を自動で無効にすることがあります。ログインし直すか、手順3-7からやり直します |
