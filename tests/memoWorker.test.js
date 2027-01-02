@@ -1,6 +1,6 @@
 import { test, expect, beforeEach, vi } from 'vitest';
 import { handle } from '../worker/src/index.js';
-import { fakeNotion, paragraph, SOURCE } from '../dev/fake-notion.mjs';
+import { fakeNotion, paragraph, picture, SOURCE } from '../dev/fake-notion.mjs';
 
 const SESSION = 'a'.repeat(64);
 let env;
@@ -109,7 +109,7 @@ test('前回の保存が届いていて返事だけ届かなかった場合は�
 test.each([
   ['太字', { type: 'paragraph', paragraph: { rich_text: [{ text: { content: '太字' }, annotations: { bold: true } }] } }],
   ['箇条書き', { type: 'bulleted_list_item', bulleted_list_item: { rich_text: [{ text: { content: '項目' } }] } }],
-  ['画像', { type: 'image', image: {} }],
+  ['区切り線', { type: 'divider', divider: {} }],
 ])('%sがあるページは読むだけにして、壊さない', async (_, special) => {
   const id = notion.add('買い物', [paragraph('a'), special]);
   const { body } = await call('GET', `/memos/${id}`);
@@ -160,4 +160,41 @@ test('ブラウザの事前確認に答え、別のサイトには許可しな�
   expect(ok.headers.get('Access-Control-Allow-Methods')).toContain('PUT');
   expect(ok.headers.get('Access-Control-Allow-Headers')).toContain('Content-Type');
   expect((await ask('https://evil.example')).headers.get('Access-Control-Allow-Origin')).toBeNull();
+});
+
+const types = (id) => notion.pages.get(id).blocks.map((b) => b.type);
+test('写真があるメモは、写真を別に返し、文字を書ける', async () => {
+  const id = notion.add('買い物', [paragraph('a'), picture(), paragraph('b')]);
+  const photo = notion.pages.get(id).blocks[1].id;
+  expect((await call('GET', `/memos/${id}`)).body).toMatchObject({ text: 'a\nb', editable: true, photos: [{ id: photo }] });
+  expect((await save(id, 'a\nb', 'a\nx\nb!')).status).toBe(200);
+  expect((await call('GET', `/memos/${id}`)).body).toMatchObject({ text: 'a\nx\nb!', photos: [{ id: photo }] });
+});
+test('写真だけのメモに書くと、文字は写真の前に入る', async () => {
+  const id = notion.add('買い物', [picture()]);
+  expect((await save(id, '', 'a\nb')).status).toBe(200);
+  expect(types(id)).toEqual(['paragraph', 'paragraph', 'image']);
+});
+test('飾りのあるメモの写真も、別に返す', async () => {
+  const id = notion.add('買い物', [{ type: 'divider', divider: {} }, picture()]);
+  expect((await call('GET', `/memos/${id}`)).body).toMatchObject({ text: '［文字以外の内容］', editable: false, photos: [{}] });
+});
+test.each([
+  ['大きく変える', 'x\n'.repeat(40), 'y\n'.repeat(50)],
+  ['全部消す', 'x\n'.repeat(40), ''],
+  ['増やしながら変える', 'x\n'.repeat(20), 'z\n'.repeat(150)],
+])('写真があるメモを%sときは、写真を残したまま少しずつ書き換える', async (_, before, after) => {
+  const id = notion.add('買い物', [...before.split('\n').map(paragraph), picture()]);
+  let text = before;
+  let times = 0;
+  while (text !== after && times++ < 10) {
+    const from = notion.calls.length;
+    const { status, body } = await save(id, text, after);
+    expect(status).toBe(200);
+    // 無料枠の「外部への通信50回まで」に収まるよう、1回の書き込みを抑えます。
+    expect(notion.calls.length - from).toBeLessThan(25);
+    text = body.text ?? after;
+  }
+  expect((await call('GET', `/memos/${id}`)).body).toMatchObject({ text: after, photos: [{}] });
+  expect(types(id).at(-1)).toBe('image');
 });

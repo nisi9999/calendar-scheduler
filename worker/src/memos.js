@@ -2,11 +2,13 @@
 // 触れるのは NOTION_MEMO_SOURCE（メモ用のデータベース）のページだけです。メモの中身はここには残しません。
 //
 // メモは「1件＝1ページ、1行＝1段落」で、打った文字のまま保存します。
+// 写真は画像のまま残し、文字を書き換えるときも触れません。
 
 const NOTION_API = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2026-12-01';
 const MAX_CHARS = 100_000;
 const MAX_LINES = 1000;
+const MAX_BLOCKS = MAX_LINES + 100; // 行のほかに、写真の分の余裕を見ます。
 const MAX_LISTED = 300;
 const PER_REQUEST = 100; // Notionが1回で受け取る行数の上限です。
 const PER_TEXT = 2000; // Notionが1つの文字列として受け取る長さの上限です。
@@ -72,7 +74,7 @@ async function listMemos(env) {
 
 async function readMemo(env, id) {
   const [page, content] = await Promise.all([getPage(env, id), getContent(env, id)]);
-  return { ...summary(page), text: content.text, editable: content.editable };
+  return { ...summary(page), text: content.text, photos: content.photos, editable: content.editable };
 }
 
 async function createMemo(env, { title, text }) {
@@ -86,7 +88,7 @@ async function createMemo(env, { title, text }) {
   return summary(page);
 }
 
-/** base（最後に読んだ内容）から変わった分だけを書き込みます。 */
+/** base（最後に読んだ内容）から変わった分だけを書き込みます。1回で書ききれなければ、今の内容を text で返します。 */
 async function saveMemo(env, id, { title, text, base }) {
   const [page, content] = await Promise.all([getPage(env, id), getContent(env, id)]);
   const changed = content.text !== text;
@@ -94,12 +96,12 @@ async function saveMemo(env, id, { title, text, base }) {
   if (changed && (!content.editable || content.text !== base.text)) throw new MemoError(409, 'conflict');
 
   return reportPartial(env, id, async () => {
-    if (changed) await writeLines(env, id, content.blocks, toLines(text));
+    const finished = !changed || await writeLines(env, id, content, toLines(text));
     const renamed = title !== base.title;
     const latest = renamed || changed
       ? await notion(env, renamed ? 'PATCH' : 'GET', `/pages/${id}`, renamed ? { properties: titleProperty(title) } : undefined)
       : page;
-    return summary(latest);
+    return { ...summary(latest), ...(!finished && { text: (await getContent(env, id)).text }) };
   });
 }
 
@@ -113,7 +115,9 @@ async function reportPartial(env, id, write) {
   }
 }
 
-async function writeLines(env, id, blocks, lines) {
+/** 変わった行を書き込みます。まだ残りがあるときは false を返します。 */
+async function writeLines(env, id, { blocks: all, photos }, lines) {
+  const blocks = all.filter((block) => !isPhoto(block));
   const before = blocks.map(blockText);
   let head = 0;
   while (head < before.length && head < lines.length && before[head] === lines[head]) head++;
@@ -123,19 +127,22 @@ async function writeLines(env, id, blocks, lines) {
   const newLines = lines.slice(head, lines.length - tail);
   const shared = Math.min(oldBlocks.length, newLines.length);
 
-  if (oldBlocks.length > MAX_EDITS) {
+  // 入れ直すと写真も消えるので、写真があるときは1行ずつ直し、残りは次の呼び出しに回します。
+  if (oldBlocks.length > MAX_EDITS && !photos.length) {
     await notion(env, 'PATCH', `/pages/${id}`, { erase_content: true });
     await append(env, id, lines, { type: 'end' });
-    return;
+    return true;
   }
   // 途中で失敗しても文字が減らないよう、足すのを先に、消すのを最後にします。
   const anchor = blocks[head + shared - 1];
   await append(env, id, newLines.slice(shared), anchor ? after(anchor) : { type: 'start' });
-  for (let i = 0; i < shared; i++) {
-    if (blockText(oldBlocks[i]) === newLines[i]) continue;
-    await notion(env, 'PATCH', `/blocks/${oldBlocks[i].id}`, { paragraph: { rich_text: richText(newLines[i]) } });
-  }
-  for (const block of oldBlocks.slice(shared)) await notion(env, 'DELETE', `/blocks/${block.id}`);
+  const edits = [
+    ...oldBlocks.slice(0, shared).map((block, i) => [block, newLines[i]]).filter(([block, line]) => blockText(block) !== line)
+      .map(([block, line]) => ['PATCH', block, { paragraph: { rich_text: richText(line) } }]),
+    ...oldBlocks.slice(shared).map((block) => ['DELETE', block]),
+  ];
+  for (const [method, block, body] of edits.slice(0, MAX_EDITS)) await notion(env, method, `/blocks/${block.id}`, body);
+  return edits.length <= MAX_EDITS;
 }
 
 async function append(env, id, lines, position) {
@@ -164,10 +171,14 @@ async function getContent(env, id) {
     const page = await notion(env, 'GET', `/blocks/${id}/children?${query}`);
     blocks.push(...page.results);
     cursor = page.has_more ? page.next_cursor : null;
-  } while (cursor && blocks.length < MAX_LINES);
-  const editable = !cursor && blocks.every(isPlain);
-  return { blocks, editable, text: blocks.map(editable ? blockText : readableText).join('\n') };
+  } while (cursor && blocks.length < MAX_BLOCKS);
+  const photos = blocks.filter(isPhoto);
+  const lines = blocks.filter((block) => !isPhoto(block));
+  const editable = !cursor && lines.every(isPlain);
+  return { blocks, editable, photos: photos.map(({ id: photo }) => ({ id: photo })), text: lines.map(editable ? blockText : readableText).join('\n') };
 }
+
+const isPhoto = (block) => block.type === 'image';
 
 /** アプリで書き換えても何も失われない、飾りのない段落かどうかです。 */
 function isPlain({ type, has_children: hasChildren, paragraph: content }) {
