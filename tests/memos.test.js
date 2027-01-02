@@ -1,5 +1,13 @@
 import { test, expect, beforeEach, vi } from 'vitest';
 
+// 端末の保存場所（IndexedDB）の代わりです。アプリを開き直しても残ります。
+const kept = new Map();
+vi.mock('../app/src/photoStore.js', () => ({
+  putPhoto: async (key, blob) => { kept.set(key, blob); },
+  getPhoto: async (key) => kept.get(key) ?? null,
+  deletePhoto: async (key) => { kept.delete(key); },
+  clearPhotos: async () => { kept.clear(); },
+}));
 let memos;
 let server; // path → 応答を返す関数
 let sent;
@@ -16,11 +24,12 @@ async function restart() {
 }
 beforeEach(async () => {
   stored.clear();
+  kept.clear();
   stored.set('cs.session', 's');
   sent = [];
   server = () => reply(500, {});
   vi.stubGlobal('fetch', async (url, init = {}) => {
-    const call = { method: init.method, path: new URL(url).pathname, body: init.body && JSON.parse(init.body) };
+    const call = { method: init.method, path: new URL(url).pathname, body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body };
     sent.push(call);
     return server(call);
   });
@@ -159,4 +168,98 @@ test('ログインが切れていたら、控えを残したままログイン�
 test('準備がまだのときは、それが分かるエラーにする', async () => {
   server = () => reply(503, { error: 'not_configured' });
   await expect(memos.loadMemos()).rejects.toThrow('準備');
+});
+
+const jpeg = (text = 'x') => new Blob([text], { type: 'image/jpeg' });
+const photoReply = (id) => reply(200, { ...listed('m1'), photo: { id } });
+const calls = () => sent.map((c) => `${c.method} ${c.path}`);
+test('サーバーが途中まで書いたときは、残りを続けて送る', async () => {
+  const memo = await opened('a');
+  memos.editMemo(memo, { text: 'b\nc' });
+  let times = 0;
+  server = () => reply(200, { ...listed('m1'), ...(times++ === 0 && { text: 'b' }) });
+  await memos.saveMemo(memo);
+  expect(sent.map((c) => c.body.base.text)).toEqual(['a', 'b']);
+  expect(memos.isUnsaved(memo)).toBe(false);
+});
+test('新しいメモに写真だけを付けると、メモを作ってから写真を送る', async () => {
+  const memo = memos.createMemo();
+  await memos.addPhoto(memo, jpeg());
+  expect(memos.isUnsaved(memo)).toBe(true);
+  server = ({ path }) => (path === '/memos' ? reply(200, listed('m1')) : photoReply('p1'));
+  await memos.saveMemo(memo);
+  expect(calls()).toEqual(['POST /memos', 'POST /memos/m1/photos']);
+  expect(await sent[1].body.text()).toBe('x');
+  expect(memo.photos).toMatchObject([{ id: 'p1' }]);
+  expect([memos.isUnsaved(memo), kept.size]).toEqual([false, 0]);
+});
+test('圏外で付けた写真は端末に残り、開き直したあとで送れる', async () => {
+  const memo = await opened();
+  await memos.addPhoto(memo, jpeg('圏外'));
+  server = () => { throw new TypeError('offline'); };
+  await expect(memos.saveMemo(memo)).rejects.toThrow();
+  await restart();
+  expect(memos.unsavedCount()).toBe(1);
+  const again = await memos.openMemo('m1');
+  expect(await (await memos.photoBlob(again, again.photos[0])).text()).toBe('圏外');
+  sent = [];
+  server = () => photoReply('p1');
+  await memos.saveUnsaved();
+  expect(calls()).toEqual(['POST /memos/m1/photos']);
+  expect([memos.unsavedCount(), kept.size]).toEqual([0, 0]);
+});
+test('Notion側でも変わっていたとき、まだ送っていない写真は元のメモに残して送る', async () => {
+  const memo = await opened();
+  await memos.addPhoto(memo, jpeg());
+  memos.editMemo(memo, { text: '手元' });
+  server = ({ method, path }) => {
+    if (path.endsWith('/photos')) return photoReply('p1');
+    if (method === 'PUT') return reply(409, { error: 'conflict' });
+    return method === 'GET' ? reply(200, { ...listed('m1'), text: 'Notion', photos: [{ id: 'p0' }], editable: true }) : reply(200, listed('m2'));
+  };
+  expect(await memos.saveMemo(memo)).toBe('conflict');
+  expect(memo.photos.map((p) => p.id)).toEqual(['p0', 'p1']);
+  expect(memos.unsavedCount()).toBe(0);
+});
+test('写真を送る前にNotionで消されていたら、新しいメモを作ってそこへ送る', async () => {
+  const memo = await opened();
+  await memos.addPhoto(memo, jpeg());
+  server = ({ path }) => (path === '/memos/m1/photos' ? reply(404, { error: 'not_found' }) : path === '/memos' ? reply(200, listed('m3')) : photoReply('p1'));
+  await memos.saveMemo(memo);
+  expect(calls()).toEqual(['POST /memos/m1/photos', 'POST /memos', 'POST /memos/m3/photos']);
+  expect(memo.text).toBe('a');
+});
+test('写真を読むのは1回だけで、次からは手元のものを使う', async () => {
+  server = ({ path }) => (path.includes('/photos/') ? new Response('絵', { headers: { 'Content-Type': 'image/jpeg' } }) : reply(200, { ...listed('m1'), text: '', photos: [{ id: 'p1' }], editable: true }));
+  const memo = await memos.openMemo('m1');
+  await memos.photoBlob(memo, memo.photos[0]);
+  expect(await (await memos.photoBlob(memo, memo.photos[0])).text()).toBe('絵');
+  expect(calls()).toEqual(['GET /memos/m1', 'GET /memos/m1/photos/p1']);
+});
+test('送っていない写真は通信せずに消え、送った写真はNotionからも消す', async () => {
+  const memo = await opened();
+  await memos.addPhoto(memo, jpeg());
+  await memos.removePhoto(memo, memo.photos[0]);
+  expect([sent, memo.photos, kept.size, memos.isUnsaved(memo)]).toEqual([[], [], 0, false]);
+  memo.photos = [{ key: 'p1', id: 'p1' }];
+  server = () => reply(204);
+  await memos.removePhoto(memo, memo.photos[0]);
+  expect([calls(), memo.photos]).toEqual([['DELETE /memos/m1/photos/p1'], []]);
+});
+test('端末から写真が消えていたら、知らせて、文字の保存は続けられるようにする', async () => {
+  const memo = await opened();
+  await memos.addPhoto(memo, jpeg());
+  await restart();
+  kept.clear();
+  await expect(memos.saveUnsaved()).rejects.toThrow('写真');
+  expect(memos.unsavedCount()).toBe(0);
+});
+test('メモの削除やログアウトで、控えの写真も消える', async () => {
+  const memo = memos.createMemo();
+  await memos.addPhoto(memo, jpeg());
+  await memos.removeMemo(memo);
+  expect(kept.size).toBe(0);
+  await memos.addPhoto(memos.createMemo(), jpeg());
+  memos.clearMemos();
+  expect(kept.size).toBe(0);
 });

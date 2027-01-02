@@ -23,6 +23,7 @@ const FILES = [
   'src/config.js',
   'src/data.js',
   'src/memos.js',
+  'src/photoStore.js',
   'src/scheduling.js',
   'src/settings.js',
   'src/google/api.js',

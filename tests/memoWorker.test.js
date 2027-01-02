@@ -198,3 +198,59 @@ test.each([
   expect((await call('GET', `/memos/${id}`)).body).toMatchObject({ text: after, photos: [{}] });
   expect(types(id).at(-1)).toBe('image');
 });
+
+const send = (path, { method = 'GET', body, session = SESSION, type = 'image/jpeg' } = {}) => handle(new Request(`https://w.example${path}`, {
+  method, body, headers: { Authorization: `Session ${session}`, Origin: env.APP_ORIGIN, ...(body && { 'Content-Type': type }) },
+}), env);
+const upload = (id, name = 'photo-1', options) => send(`/memos/${id}/photos?name=${name}`, { method: 'POST', body: new Uint8Array([1, 2, 3]), ...options });
+test('写真を送ると、メモの最後に入り、同じ中身を読み出せる', async () => {
+  const id = memo('a');
+  const response = await upload(id);
+  expect(response.status).toBe(200);
+  const { photo, editedAt } = await response.json();
+  expect(editedAt).toBe(notion.pages.get(id).page.last_edited_time);
+  expect((await call('GET', `/memos/${id}`)).body).toMatchObject({ text: 'a', photos: [photo] });
+  const image = await send(`/memos/${id}/photos/${photo.id}`);
+  expect([image.status, image.headers.get('Content-Type'), image.headers.get('Access-Control-Allow-Origin')]).toEqual([200, 'image/jpeg', env.APP_ORIGIN]);
+  expect([...new Uint8Array(await image.arrayBuffer())]).toEqual([1, 2, 3]);
+});
+test('返事が届かず同じ写真をもう一度送っても、二重に入らない', async () => {
+  const id = memo('a');
+  const first = await (await upload(id)).json();
+  const second = await (await upload(id)).json();
+  await upload(id, 'photo-2');
+  expect(second.photo).toEqual(first.photo);
+  expect(types(id)).toEqual(['paragraph', 'image', 'image']);
+});
+test('写真を消すと、その写真だけが消える。文字の段落は写真として消せない', async () => {
+  const id = memo('a');
+  const { photo } = await (await upload(id)).json();
+  const text = notion.pages.get(id).blocks[0].id;
+  expect((await send(`/memos/${id}/photos/${text}`, { method: 'DELETE' })).status).toBe(404);
+  expect((await send(`/memos/${id}/photos/${photo.id}`, { method: 'DELETE' })).status).toBe(204);
+  expect(types(id)).toEqual(['paragraph']);
+});
+test('ほかのメモや、保存先の外の写真には触れない', async () => {
+  const id = memo('a');
+  const other = notion.add('別', [picture()]);
+  const outside = notion.add('日記', [picture()], '00000000-0000-4000-8000-0000000000ff');
+  for (const [page, owner] of [[id, other], [outside, outside]]) {
+    for (const method of ['GET', 'DELETE']) {
+      expect((await send(`/memos/${page}/photos/${notion.pages.get(owner).blocks[0].id}`, { method })).status).toBe(404);
+    }
+  }
+  expect((await upload(outside)).status).toBe(404);
+  expect(notion.calls).toEqual([]);
+});
+test('ログインしていなければ、写真も 401', async () => {
+  const id = memo('a');
+  expect((await upload(id, 'photo-1', { session: 'b'.repeat(64) })).status).toBe(401);
+  expect(notion.calls).toEqual([]);
+});
+test('大きすぎる写真や、写真でないものは断る', async () => {
+  const id = memo('a');
+  expect((await upload(id, 'photo-1', { body: new Uint8Array(5 * 1024 * 1024 + 1) })).status).toBe(413);
+  expect((await upload(id, 'photo-1', { type: 'text/html' })).status).toBe(400);
+  expect((await upload(id, '..%2Fx')).status).toBe(400);
+  expect(notion.calls).toEqual([]);
+});

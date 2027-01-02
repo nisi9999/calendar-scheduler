@@ -1,5 +1,5 @@
 // Googleのログインを保つための小さなサーバーです（Cloudflare Workers）。
-// 役目はログインの更新と、メモをNotionへ届ける中継（memos.js）です。予定やTo Doの中身はここを通りません。
+// 役目はログインの更新と、メモと写真をNotionへ届ける中継（memos.js）です。予定やTo Doの中身はここを通りません。
 //
 // KV（SESSIONS）に入れるもの:
 //   state:<文字列>   … ログイン開始時の合言葉。5分で自動的に消えます。
@@ -113,7 +113,8 @@ async function memos(request, env, context) {
   const work = handleMemos(request, env);
   // アプリが途中で閉じられても、始めた書き込みは最後まで終わらせます。
   context?.waitUntil(work);
-  const { status, body } = await work;
+  const { status, body, response } = await work;
+  if (response) return response;
   return body ? json(status, body) : new Response(null, { status });
 }
 

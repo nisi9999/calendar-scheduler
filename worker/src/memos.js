@@ -15,6 +15,7 @@ const PER_TEXT = 2000; // Notionが1つの文字列として受け取る長さ�
 // 無料枠では1回の呼び出しで外部に50回までしか通信できないため、変更が多いときは全体を入れ直します。
 const MAX_EDITS = 15;
 const MAX_WAIT_SECONDS = 5;
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // Notionの無料版が1ファイルとして受け取る大きさの上限です。
 
 class MemoError extends Error {
   constructor(status, code, extra) {
@@ -24,13 +25,16 @@ class MemoError extends Error {
   }
 }
 
-/** /memos への呼び出しを処理して、{ status, body } を返します。ログインの確認は呼び出し元で済ませてあります。 */
+/** /memos への呼び出しを処理して、{ status, body } を返します（写真を読むときだけ { response }）。ログインの確認は呼び出し元で済ませてあります。 */
 export async function handleMemos(request, env) {
   try {
     if (!env.NOTION_TOKEN || !env.NOTION_MEMO_SOURCE) throw new MemoError(503, 'not_configured');
-    const id = new URL(request.url).pathname.match(/^\/memos(?:\/([0-9a-f-]{32,36}))?$/)?.[1];
+    const { pathname, searchParams } = new URL(request.url);
+    const photoPath = pathname.match(/^\/memos\/([0-9a-f-]{32,36})\/photos(?:\/([0-9a-f-]{32,36}))?$/);
+    if (photoPath) return await handlePhoto(request, env, photoPath[1], photoPath[2], searchParams.get('name'));
+    const id = pathname.match(/^\/memos(?:\/([0-9a-f-]{32,36}))?$/)?.[1];
     const body = ['POST', 'PUT'].includes(request.method) ? await readBody(request) : null;
-    const isList = new URL(request.url).pathname === '/memos';
+    const isList = pathname === '/memos';
     if (isList && request.method === 'GET') return { status: 200, body: { memos: await listMemos(env) } };
     if (isList && request.method === 'POST') return { status: 200, body: await createMemo(env, body) };
     if (id && request.method === 'GET') return { status: 200, body: await readMemo(env, id) };
@@ -45,6 +49,61 @@ export async function handleMemos(request, env) {
     if (error instanceof MemoError) return { status: error.status, body: error.body };
     return { status: 502, body: { error: 'notion_unavailable' } };
   }
+}
+
+async function handlePhoto(request, env, id, photoId, name) {
+  if (!photoId && request.method === 'POST') return { status: 200, body: await addPhoto(env, id, name, await readPhoto(request, name)) };
+  if (photoId && request.method === 'GET') {
+    const { image } = await getPhoto(env, id, photoId);
+    return { response: await fetchPhoto(image[image.type].url) };
+  }
+  if (photoId && request.method === 'DELETE') {
+    await getPhoto(env, id, photoId);
+    await notion(env, 'DELETE', `/blocks/${photoId}`);
+    return { status: 204 };
+  }
+  throw new MemoError(404, 'not_found');
+}
+
+async function readPhoto(request, name) {
+  if (request.headers.get('Content-Type') !== 'image/jpeg' || !/^[\w-]{1,80}$/.test(name ?? '')) throw new MemoError(400, 'bad_request');
+  const photo = await request.blob();
+  if (photo.size > MAX_PHOTO_BYTES) throw new MemoError(413, 'photo_too_large');
+  return photo;
+}
+
+/** 写真をNotionに送り、メモの最後に付けます。 */
+async function addPhoto(env, id, name, photo) {
+  const filename = `${name}.jpg`;
+  const [, { blocks }] = await Promise.all([getPage(env, id), getContent(env, id)]);
+  // 前回届いていて返事だけ届かなかったときに、二重に付けないようにします。
+  let block = blocks.find((item) => isPhoto(item) && item.image.file && new URL(item.image.file.url).pathname.endsWith(`/${filename}`));
+  if (!block) {
+    const upload = await notion(env, 'POST', '/file_uploads', { filename, content_type: 'image/jpeg' });
+    const form = new FormData();
+    form.append('file', photo, filename);
+    await notion(env, 'POST', `/file_uploads/${upload.id}/send`, form);
+    const added = await notion(env, 'PATCH', `/blocks/${id}/children`, {
+      children: [{ object: 'block', type: 'image', image: { type: 'file_upload', file_upload: { id: upload.id } } }], position: { type: 'end' },
+    });
+    [block] = added.results;
+  }
+  return { ...summary(await notion(env, 'GET', `/pages/${id}`)), photo: { id: block.id } };
+}
+
+/** 写真のブロックを読みます。そのメモに付いた写真でなければ「無い」とみなします。 */
+async function getPhoto(env, id, photoId) {
+  const [, block] = await Promise.all([getPage(env, id), notion(env, 'GET', `/blocks/${photoId}`)]);
+  if (!isPhoto(block) || block.in_trash || block.parent?.page_id?.replaceAll('-', '') !== id.replaceAll('-', '')) throw new MemoError(404, 'not_found');
+  return block;
+}
+
+/** 写真の中身を取り寄せます。Notionの写真のURLは1時間で切れるため、アプリにはURLではなく中身を渡します。 */
+async function fetchPhoto(url) {
+  const file = url.startsWith('https://') && await fetch(url);
+  const type = file && file.headers.get('Content-Type');
+  if (!file?.ok || !type?.startsWith('image/')) throw new MemoError(502, 'notion_unavailable');
+  return new Response(file.body, { headers: { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 }
 
 async function readBody(request) {
@@ -174,7 +233,7 @@ async function getContent(env, id) {
   } while (cursor && blocks.length < MAX_BLOCKS);
   const photos = blocks.filter(isPhoto);
   const lines = blocks.filter((block) => !isPhoto(block));
-  const editable = !cursor && lines.every(isPlain);
+  const editable = !cursor && lines.length <= MAX_LINES && lines.every(isPlain);
   return { blocks, editable, photos: photos.map(({ id: photo }) => ({ id: photo })), text: lines.map(editable ? blockText : readableText).join('\n') };
 }
 
@@ -224,8 +283,12 @@ function summary(page) {
 async function notion(env, method, path, body, retries = 2) {
   const response = await fetch(NOTION_API + path, {
     method,
-    headers: { Authorization: `Bearer ${env.NOTION_TOKEN}`, 'Notion-Version': NOTION_VERSION, 'Content-Type': 'application/json' },
-    body: body && JSON.stringify(body),
+    headers: {
+      Authorization: `Bearer ${env.NOTION_TOKEN}`, 'Notion-Version': NOTION_VERSION,
+      // 写真を送るときの形式は、区切りの文字と一緒に自動で付きます。
+      ...(!(body instanceof FormData) && { 'Content-Type': 'application/json' }),
+    },
+    body: body instanceof FormData ? body : body && JSON.stringify(body),
   });
   if (response.ok) return response.json();
   // 混み合っているときは書き込まれていないので、言われた秒数だけ待ってやり直せます。

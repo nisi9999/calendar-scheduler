@@ -72,14 +72,15 @@ export function expireSession() {
   localStorage.removeItem(SESSION_KEY);
 }
 
-/** ログイン用サーバーを、セッションを付けて呼び出します。body はJSONにして送ります。 */
+/** ログイン用サーバーを、セッションを付けて呼び出します。body は、写真（Blob）ならそのまま、それ以外はJSONにして送ります。 */
 export function callWorker(path, { method = 'POST', body } = {}) {
+  const isFile = body instanceof Blob;
   return fetch(WORKER_URL + path, {
     method,
     headers: {
       Authorization: `Session ${localStorage.getItem(SESSION_KEY)}`,
-      ...(body && { 'Content-Type': 'application/json' }),
+      ...(body && { 'Content-Type': isFile ? body.type : 'application/json' }),
     },
-    ...(body && { body: JSON.stringify(body) }),
+    ...(body && { body: isFile ? body : JSON.stringify(body) }),
   });
 }
