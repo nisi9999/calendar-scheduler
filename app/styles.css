@@ -27,6 +27,8 @@
 [data-dark][data-color="mono"], [data-dark] [data-color="mono"] { --bg: #161616; --card: #222222; --line: #383838; --accent: #d0d4d8; --on-accent: #1c1f22; --soft: #3a3e42; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* 端まで送ったときに、iPhoneやiPadで画面ごと引っぱられて、固定した見出しまで動くのを止めます。 */
+html, body, .sheet, .pane-body, .week-scroll { overscroll-behavior: none; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
@@ -103,7 +105,7 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .sheet {
   width: 100%; max-width: 560px; max-height: calc(100dvh - 24px - env(safe-area-inset-top));
   margin: auto auto 0; border-radius: 20px 20px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom));
-  overflow-y: auto; overscroll-behavior: contain;
+  overflow-y: auto;
 }
 @media (min-width: 600px) { .sheet { margin: auto; border-radius: 20px; } }
 .sheet h2 { font-size: 19px; margin-bottom: 14px; }
@@ -313,13 +315,13 @@ body:not(.two) .todo-head { padding-left: 4px; }
 .switcher { display: flex; flex: none; gap: 4px; margin-bottom: 12px; padding: 4px; border-radius: 26px; background: var(--line); }
 .switcher button { flex: 1; padding: 0 8px; border: 0; border-radius: 22px; background: none; color: var(--sub); white-space: nowrap; }
 .switcher [aria-pressed="true"] { background: var(--card); color: var(--accent); font-weight: 700; }
-.pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+.pane-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 .pane-body:has(> .week) { overflow: hidden; padding-bottom: 0; }
 .two .week { height: 100%; }
 .side-events { display: flex; flex-direction: column; min-height: 100%; }
-/* 一覧を送っても、切り替えは上に留めます。64px は .top の高さです。 */
-.stick { position: sticky; top: calc(64px + env(safe-area-inset-top)); z-index: 1; flex: none; background: var(--bg); }
-.two .stick { top: 0; }
+/* 中身を送っても、切り替えや見出しは上に留めます。64px は .top の高さです。 */
+.stick, .memo-head, .two .todo-head, .two .memo-bar { position: sticky; top: calc(64px + env(safe-area-inset-top)); z-index: 1; flex: none; background: var(--bg); }
+.two :is(.stick, .memo-head, .todo-head, .memo-bar) { top: 0; }
 .side-events-body { flex: 1; min-height: 0; }
 .pane-body:has(> .side-events .week) { overflow: hidden; padding-bottom: 0; }
 .pane-body:has(> .side-events .week) .side-events { height: 100%; }
@@ -352,14 +354,10 @@ main > .side-events .week { height: 100%; }
 /* ---- メモ ---- */
 .memo-head { padding-bottom: 12px; }
 .memo-new { width: 100%; }
-/* iPhoneでは、一覧を送っても「＋ 新しいメモ」を上に留めます。条件は app.js の wide の反対です。 */
-@media (max-width: 739px), (max-height: 599px) {
-  .memo-head { position: sticky; top: calc(64px + env(safe-area-inset-top)); z-index: 1; background: var(--bg); }
-}
 .memo-view:has(.memo-bar) { display: flex; flex-direction: column; min-height: calc(100dvh - 64px - env(safe-area-inset-top) - var(--tabs-height) - 16px); }
 .memo-view:has(.memo-bar) .memo-body { flex: 1; display: flex; flex-direction: column; }
 .two .memo-view:has(.memo-bar) { min-height: 100%; }
-.memo-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.memo-bar { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; }
 .memo-status { flex: 1; min-width: 0; color: var(--sub); font-size: 13px; white-space: nowrap; }
 .memo-body .hint { margin-bottom: 8px; }
 .memo-title { flex: none; margin-bottom: 8px; font-weight: 600; }
