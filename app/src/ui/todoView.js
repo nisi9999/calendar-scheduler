@@ -171,8 +171,15 @@ function renderTodo(todo, { toggle, moveTo, planner, event, edit }) {
         event && h('span', { class: 'sub planned-time' }, formatPlanned(event)),
         todo.due && h('span', { class: isLate ? 'overlap' : 'sub due' }, `${formatDayHeader(jstDate(todo.due))}${isLate ? ' 期限切れ' : 'まで'}`),
         todo.memo && h('span', { class: 'sub' }, todo.memo))),
-    event && planner && h('button', { type: 'button', class: 'planned', 'aria-label': `予定を見る（${formatPlanned(event)}）`, onclick: () => planner.onJump(event) }, '↗'),
+    event && plannedMark(event, planner),
     !todo.done && dragGrip(todo, { onDrop: planner?.onDrop, onGroup: moveTo }));
+}
+
+/** 予定に入れてある印です。隣にカレンダーが出ているときだけ、押すとその予定へ移ります。 */
+function plannedMark(event, planner) {
+  // 日時は名前の下にも書いてあるので、押せない印は読み上げません。
+  if (!planner) return h('span', { class: 'planned', 'aria-hidden': 'true' }, '↗');
+  return h('button', { type: 'button', class: 'planned', 'aria-label': `予定を見る（${formatPlanned(event)}）`, onclick: () => planner.onJump(event) }, '↗');
 }
 
 /** 予定に入れた日時を「1/5 11:00–12:00」の形にします。 */

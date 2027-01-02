@@ -290,7 +290,7 @@ main > .side-events .week { height: 100%; }
 }
 .two .add { position: sticky; right: auto; bottom: 0; width: 100%; }
 
-.planned { flex: none; width: 40px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 17px; font-weight: 600; }
+.planned { display: flex; align-items: center; justify-content: center; flex: none; width: 40px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 17px; font-weight: 600; }
 .grip {
   flex: none; display: flex; align-items: center; justify-content: center; align-self: stretch; width: 44px;
   color: var(--sub); font-size: 20px; cursor: grab;
