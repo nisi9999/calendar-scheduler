@@ -1,24 +1,18 @@
 // 「予定を入れる」「予定を変更する」画面です。
 import { h, field, select } from './dom.js';
-import { chooseDialog, confirmDialog } from './confirm.js';
+import { confirmDialog } from './confirm.js';
+import { confirmConflicts, notifySaved, removeEvent, saveChanges } from './eventSave.js';
 import { errorContent } from './notice.js';
-import { formatDayHeader, formatEventTime } from './format.js';
-import { data, writableCalendars } from '../data.js';
-import { createEvent, updateEvent, deleteEvent, listEvents } from '../google/calendar.js';
-import { conflictsWith } from '../logic/overlap.js';
-import { toRange, toYmd, jstDate, addDays } from '../logic/time.js';
+import { writableCalendars } from '../data.js';
+import { createEvent, getMaster } from '../google/calendar.js';
+import { jstDate } from '../logic/time.js';
 import { weekdayOf } from '../logic/recurrence.js';
-import {
-  defaultValues, eventToValues, validateValues, valuesToBody, changedFields, candidateRanges,
-} from '../logic/eventBody.js';
+import { readRepeat } from '../logic/series.js';
+import { linkedTodoId } from '../logic/todoEvents.js';
+import { defaultValues, eventToValues, validateValues, valuesToBody } from '../logic/eventBody.js';
 
 const DRAFT_KEY = 'cs.draft';
 const WEEKDAY_LABELS = [['MO', '月'], ['TU', '火'], ['WE', '水'], ['TH', '木'], ['FR', '金'], ['SA', '土'], ['SU', '日']];
-const SERIES_CHECK_DAYS = 90;
-
-let afterSave = () => {};
-/** 保存や削除のあとに呼ぶ処理（一覧の読み込み直し）を登録します。 */
-export const onEventSaved = (callback) => { afterSave = callback; };
 
 /** ログインし直したあとなどに、入力の途中だった画面を元に戻します。 */
 export function restoreDraft() {
@@ -76,7 +70,26 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
   const calendar = select(calendars.map((c) => [c.id, c.primary ? 'メイン' : c.name]), values.calendarId, {
     onchange: () => { values.calendarId = calendar.value; changed(); },
   });
-  const repeat = event ? null : repeatFields(values, changed);
+  // To Doと結び付いた予定は、完了の印が付く先が1つに決まるよう、繰り返しにはしません。
+  const repeat = event && linkedTodoId(event) ? null : repeatFields(values, changed);
+  if (event?.recurringEventId) loadRepeat();
+
+  /** 繰り返しの決まりは元の予定だけが持っているので、変更画面を開いてから読みます。 */
+  async function loadRepeat() {
+    if (values.repeat.touched) return;
+    repeat.wait('繰り返しの内容を読み込んでいます…');
+    try {
+      const current = readRepeat(await getMaster(event));
+      if (!current) {
+        repeat.wait('この繰り返しの決まりは、アプリでは変えられません。Googleカレンダーで変更してください。');
+        return;
+      }
+      Object.assign(values.repeat, current);
+      repeat.ready();
+    } catch {
+      repeat.wait('繰り返しの内容を読み込めませんでした。ほかの項目は変更できます。');
+    }
+  }
 
   /** 開始を動かしたら、長さを保ったまま終了も動かします。 */
   function changeTime(key, value) {
@@ -110,7 +123,7 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
   };
   const buttons = h('div', { class: 'buttons' },
     h('button', { type: 'submit', class: 'primary' }, '保存'),
-    event && h('button', { type: 'button', class: 'danger', onclick: () => run(remove) }, '削除'),
+    event && h('button', { type: 'button', class: 'danger', onclick: () => run(() => removeEvent(event)) }, '削除'),
     h('button', { type: 'button', onclick: askClose }, 'やめる'));
 
   /** 通信中はボタンを押せなくし、失敗したら入力を残したまま理由を表示します。 */
@@ -121,7 +134,7 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
     try {
       if (await action()) {
         close();
-        afterSave();
+        notifySaved();
       }
     } catch (error) {
       showError(...errorContent(error, saveDraft));
@@ -131,33 +144,16 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
   }
 
   async function save() {
-    const problem = validateValues(values);
+    // 繰り返しの欄を触っていなければ、繰り返しの内容は調べず、変更もしません。
+    const checked = event && !values.repeat.touched ? { ...values, repeat: { on: false } } : values;
+    const problem = validateValues(checked);
     if (problem) {
       showError(problem);
       return false;
     }
-    if (!event) {
-      if (!(await confirmConflicts(values, null, 'this'))) return false;
-      await createEvent(values.calendarId, valuesToBody(values));
-      return true;
-    }
-    const patch = changedFields(event, values);
-    if (!Object.keys(patch).length) return true;
-    const scope = await chooseScope(event, 'どの回を変更しますか？');
-    if (!scope) return false;
-    const timeChanged = patch.start || patch.transparency;
-    if (timeChanged && !(await confirmConflicts(values, event, scope))) return false;
-    await updateEvent(event.calendarId, event.id, patch, scope);
-    return true;
-  }
-
-  async function remove() {
-    const scope = await chooseScope(event, 'どの回を削除しますか？');
-    if (!scope) return false;
-    const target = scope === 'all' ? 'の、過去の分も含めたすべての回' : '';
-    const message = `「${event.summary || '（タイトルなし）'}」${target}を削除します。よろしいですか？`;
-    if (!(await confirmDialog(message, { ok: '削除する', danger: true }))) return false;
-    await deleteEvent(event.calendarId, event.id, scope);
+    if (event) return saveChanges(event, values);
+    if (!(await confirmConflicts(values, null, 'this'))) return false;
+    await createEvent(values.calendarId, valuesToBody(values));
     return true;
   }
 
@@ -172,7 +168,6 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
     field('メモ', memo),
     !event && calendars.length > 1 && field('カレンダー', calendar),
     h('label', { class: 'switch' }, h('span', {}, '予定なし（空き）として扱う'), free),
-    event?.recurringEventId && h('p', { class: 'hint' }, '繰り返しの予定です。保存するときに、この回だけか、すべてかを選べます。'),
     errorBox,
     buttons);
   const dialog = h('dialog', { class: 'sheet', onclose: () => dialog.remove(), oncancel: (e) => { e.preventDefault(); askClose(); } }, form);
@@ -181,48 +176,10 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
   dialog.showModal();
 }
 
-/** 繰り返し予定なら範囲を選んでもらいます。1回だけの予定なら聞かずに 'this' を返します。 */
-async function chooseScope(event, message) {
-  if (!event.recurringEventId) return 'this';
-  return chooseDialog(message, [{ label: 'この回だけ', value: 'this' }, { label: 'すべて', value: 'all' }]);
-}
-
-/** 重なる予定があれば知らせ、それでも保存するかを確かめます。保存してよければ true です。 */
-export async function confirmConflicts(values, event, scope, cancel = '入力に戻る') {
-  if (values.free) return true;
-  let ranges = candidateRanges(values);
-  let others;
-  if (scope === 'all') {
-    // 「すべて」の変更では、この先の各回を同じだけずらした場合の重なりを調べます。
-    const today = toYmd(new Date());
-    const upcoming = await listEvents(jstDate(today), jstDate(addDays(today, SERIES_CHECK_DAYS)), data.calendars);
-    const isSameSeries = (e) => e.recurringEventId === event.recurringEventId;
-    const shift = ranges[0].start - toRange(event).start;
-    const length = ranges[0].end - ranges[0].start;
-    ranges = upcoming.filter(isSameSeries).map((e) => {
-      const start = new Date(toRange(e).start.getTime() + shift);
-      return { start, end: new Date(start.getTime() + length) };
-    });
-    others = upcoming.filter((e) => !isSameSeries(e));
-  } else {
-    const all = await listEvents(ranges[0].start, ranges.at(-1).end, data.calendars);
-    others = all.filter((e) => e.id !== event?.id);
-  }
-  const conflicts = [...new Set(ranges.flatMap((range) => conflictsWith(range, others)))];
-  if (!conflicts.length) return true;
-
-  const lines = conflicts.slice(0, 3).map((e) => {
-    const { start } = toRange(e);
-    return `・${formatDayHeader(start)} ${formatEventTime(e, toYmd(start))} ${e.summary || '（タイトルなし）'}`;
-  });
-  if (conflicts.length > 3) lines.push(`ほか${conflicts.length - 3}件`);
-  return confirmDialog(`⚠ 同じ時間に予定があります。\n${lines.join('\n')}`, { ok: 'それでも保存', cancel });
-}
-
 /** 繰り返しの設定欄です。 */
 function repeatFields(values, changed) {
   const { repeat } = values;
-  const update = (changes) => { Object.assign(repeat, changes); changed(); sync(); };
+  const update = (changes) => { Object.assign(repeat, changes, { touched: true }); changed(); sync(); };
 
   const on = h('input', { type: 'checkbox', onchange: () => update({ on: on.checked }) });
   const freq = select([['DAILY', '毎日'], ['WEEKLY', '毎週'], ['MONTHLY', '毎月（同じ日付）']], repeat.freq, {
@@ -237,6 +194,9 @@ function repeatFields(values, changed) {
   const endType = select([['until', '終わる日を決める'], ['count', '回数を決める']], repeat.endType, {
     onchange: () => update({ endType: endType.value }),
   });
+  // うっかり終わりの無い予定を作らないよう、もともと終わりの無い予定を直すときだけ選べます。
+  const offerForever = () => { if (repeat.endType === 'none') endType.prepend(h('option', { value: 'none' }, 'ずっと続く')); };
+  offerForever();
   const until = h('input', { type: 'date', 'aria-label': '終わる日', onchange: () => update({ until: until.value }) });
   const count = h('input', { type: 'number', min: 1, max: 365, inputMode: 'numeric', 'aria-label': '回数', onchange: () => update({ count: Number(count.value) }) });
   const hint = h('p', { class: 'hint' }, 'この日付が無い月は飛ばされます。');
@@ -248,15 +208,31 @@ function repeatFields(values, changed) {
     dayRow.hidden = repeat.freq !== 'WEEKLY';
     hint.hidden = repeat.freq !== 'MONTHLY' || Number(values.startDate.slice(8)) <= 28;
     WEEKDAY_LABELS.forEach(([code], i) => days[i].setAttribute('aria-pressed', repeat.byDay.includes(code)));
+    freq.value = repeat.freq;
+    endType.value = repeat.endType;
     until.value = repeat.until;
     until.hidden = repeat.endType !== 'until';
     count.value = repeat.count;
     count.hidden = repeat.endType !== 'count';
   }
 
+  const note = h('p', { class: 'hint repeat-note', hidden: true });
+  const fields = h('div', {}, h('label', { class: 'switch' }, h('span', {}, '繰り返す'), on), details);
   return {
-    element: h('div', {}, h('label', { class: 'switch' }, h('span', {}, '繰り返す'), on), details),
+    element: h('div', {}, note, fields),
     sync,
+    /** 読み込み中や、変えられない繰り返しのときに、入力欄の代わりに説明を出します。 */
+    wait(text) {
+      note.textContent = text;
+      note.hidden = false;
+      fields.hidden = true;
+    },
+    ready() {
+      note.hidden = true;
+      fields.hidden = false;
+      offerForever();
+      sync();
+    },
     /** 曜日をまだ選び直していなければ、開始日の曜日に合わせて動かします。 */
     startDateChanged(oldDate) {
       if (repeat.byDay.length === 1 && oldDate && repeat.byDay[0] === weekdayOf(oldDate)) {

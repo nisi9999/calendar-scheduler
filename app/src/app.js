@@ -12,7 +12,8 @@ import { mountCalendarView, focusCalendar, reloadShownRange } from './ui/calenda
 import { openAskClaude } from './ui/askClaude.js';
 import { isSideDay, mountSideEvents } from './ui/sideEvents.js';
 import { askTime } from './ui/timeDialog.js';
-import { confirmConflicts, onEventSaved, restoreDraft } from './ui/eventForm.js';
+import { restoreDraft } from './ui/eventForm.js';
+import { confirmConflicts, onEventSaved } from './ui/eventSave.js';
 import { formatDayHeader } from './ui/format.js';
 import { whenDragEnds } from './ui/dragTodo.js';
 import { reconcile, scheduleTodo } from './scheduling.js';

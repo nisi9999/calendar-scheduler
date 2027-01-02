@@ -53,7 +53,7 @@ export function validateValues(values) {
   }
   if (repeat.endType === 'until') {
     if (!repeat.until || repeat.until < startDate) return '繰り返しの終わりの日は、開始日以降にしてください';
-  } else if (!Number.isInteger(repeat.count) || repeat.count < 1 || repeat.count > 365) {
+  } else if (repeat.endType === 'count' && (!Number.isInteger(repeat.count) || repeat.count < 1 || repeat.count > 365)) {
     return '繰り返しの回数は1〜365で入れてください';
   }
   return null;
@@ -68,15 +68,18 @@ export function valuesToBody(values) {
     transparency: values.free ? 'transparent' : 'opaque',
     ...toTimes(values),
   };
-  if (values.repeat.on) body.recurrence = [buildRRule({ ...toRule(values.repeat), allDay: values.allDay })];
+  if (values.repeat.on) body.recurrence = [ruleOf(values)];
   return body;
 }
+
+/** 画面の繰り返し設定を、Googleに送る形にします。 */
+export const ruleOf = ({ repeat, allDay }) => buildRRule({ ...toRule(repeat), allDay });
 
 /**
  * 元の予定から変わった項目だけを取り出します。
  * メモにはGoogle側で付けた書式が入っていることがあるため、触っていない項目は送りません。
  */
-export function changedFields(event, values) {
+export function changedFields(event, values, { withTimes = false } = {}) {
   const before = valuesToBody(eventToValues(event));
   const after = valuesToBody({ ...values, repeat: { on: false } });
   const same = (key) => JSON.stringify(before[key]) === JSON.stringify(after[key]);
@@ -85,7 +88,8 @@ export function changedFields(event, values) {
     if (!same(key)) patch[key] = after[key];
   }
   // 開始と終了は必ず組で送り、片方だけ変わって前後が逆になるのを防ぎます。
-  if (!same('start') || !same('end')) Object.assign(patch, { start: after.start, end: after.end });
+  // 繰り返しを付けるときは、時刻の基準（日本時間）も必要なので、変わっていなくても送ります。
+  if (withTimes || !same('start') || !same('end')) Object.assign(patch, { start: after.start, end: after.end });
   return patch;
 }
 
@@ -110,6 +114,8 @@ function toRule({ freq, byDay, endType, until, count }) {
   return {
     freq,
     ...(freq === 'WEEKLY' && { byDay }),
-    ...(endType === 'until' ? { until } : { count }),
+    ...(endType === 'until' && { until }),
+    ...(endType === 'count' && { count }),
+    ...(endType === 'none' && { forever: true }),
   };
 }

@@ -1,9 +1,11 @@
 // 週と日の表示で使う、時間のマス目です。
 import { h } from './dom.js';
 import { formatDayHeader, formatEventTime } from './format.js';
+import { enableEventDrag } from './eventDrag.js';
 import { openEventForm } from './eventForm.js';
 import { openEvent } from './eventsView.js';
 import { selfEmail } from '../data.js';
+import { canEdit } from '../logic/editable.js';
 import { findOverlaps } from '../logic/overlap.js';
 import { layoutDay, allDayBars, slotAt } from '../logic/week.js';
 import { jstDate, toHm, addDays } from '../logic/time.js';
@@ -40,11 +42,14 @@ function renderDay(ymd, events, today, overlaps) {
     const chip = h('button', { type: 'button', class: `${chipClass(event)} week-event`, onclick: () => openEvent(event) },
       h('span', { class: 'week-name' }, nameOf(event, overlaps)),
       h('span', { class: 'week-time' }, formatEventTime(event, ymd)));
+    const top = (from / 60) * HOUR_HEIGHT;
+    const height = ((drawTo - from) / 60) * HOUR_HEIGHT - 2;
     Object.assign(chip.style, {
-      top: `${(from / 60) * HOUR_HEIGHT}px`, height: `${((drawTo - from) / 60) * HOUR_HEIGHT - 2}px`,
+      top: `${top}px`, height: `${height}px`,
       left: `${(lane / lanes) * 100}%`, width: `calc(${100 / lanes}% - 3px)`,
     });
     column.append(chip);
+    if (canEdit(event, selfEmail())) enableEventDrag(column, chip, event, { top, height });
   }
   if (ymd === today) {
     const [hour, minute] = toHm(new Date()).split(':').map(Number);

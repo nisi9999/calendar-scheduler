@@ -17,6 +17,9 @@ test('終日予定の終わりの日は日付だけで表す', () => {
 test('終わりの指定が無ければエラー', () => {
   expect(() => buildRRule({ freq: 'DAILY' })).toThrow('終わり');
 });
+test('ずっと続くことを明示したときだけ、終わりを付けない', () => {
+  expect(buildRRule({ freq: 'DAILY', forever: true })).toBe('RRULE:FREQ=DAILY');
+});
 
 test('繰り返しの日付: 毎日・回数', () => {
   expect(expandDates({ freq: 'DAILY', count: 3 }, '2027-01-30')).toEqual(['2027-01-30', '2027-01-31', '2027-02-01']);

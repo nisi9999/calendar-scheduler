@@ -2,7 +2,8 @@
 import { CALENDAR_API } from '../config.js';
 import { googleJson } from './api.js';
 import { TODO_KEY, LINKED_KEY } from '../logic/todoEvents.js';
-import { toRange, toYmd, toHm, jstDate, addDays } from '../logic/time.js';
+import { differsFromSeries, endBefore, isFirst, slotOf, splitSeries } from '../logic/series.js';
+import { toRange, jstDate, addDays } from '../logic/time.js';
 
 const eventsUrl = (calendarId) => `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events`;
 // 変更や削除で誰かにメールが飛ばないよう、書き込みには必ずこの指定を付けます。
@@ -83,53 +84,88 @@ export function createEvent(calendarId, body) {
   return googleJson(writeUrl(calendarId), { method: 'POST', body });
 }
 
-/** scope が 'all' のときは、繰り返しのすべての回を変更します。 */
-export async function updateEvent(calendarId, eventId, patch, scope = 'this') {
-  let targetId = eventId;
-  let body = patch;
-  if (scope === 'all') {
-    const instance = await getEvent(calendarId, eventId);
-    targetId = instance.recurringEventId ?? eventId;
-    if (patch.start) {
-      const master = await getEvent(calendarId, targetId);
-      body = { ...patch, ...timesForSeries(master, instance, patch) };
-    }
-  }
-  if (body.start) body = { ...body, start: clearOtherForm(body.start), end: clearOtherForm(body.end) };
-  return googleJson(writeUrl(calendarId, targetId), { method: 'PATCH', body });
+/** 1つの予定を変更します。繰り返し予定の1回分の id を渡すと、その回だけが変わります。 */
+export function updateEvent(calendarId, eventId, patch) {
+  const body = patch.start ? { ...patch, start: clearOtherForm(patch.start), end: clearOtherForm(patch.end) } : patch;
+  return googleJson(writeUrl(calendarId, eventId), { method: 'PATCH', body });
 }
 
-export async function deleteEvent(calendarId, eventId, scope = 'this') {
-  const targetId = scope === 'all'
-    ? (await getEvent(calendarId, eventId)).recurringEventId ?? eventId
-    : eventId;
-  await googleJson(writeUrl(calendarId, targetId), { method: 'DELETE' });
-}
+/** 1つの予定を削除します。繰り返し予定の1回分の id を渡すと、その回だけが消えます。 */
+export const deleteEvent = (calendarId, eventId) => googleJson(writeUrl(calendarId, eventId), { method: 'DELETE' });
 
 const getEvent = (calendarId, eventId) => googleJson(`${eventsUrl(calendarId)}/${encodeURIComponent(eventId)}`);
 
-/**
- * 「すべて」を変更するときの開始・終了を計算します。
- * 画面に出ているのは途中の1回分なので、その日付をそのまま送ると
- * それより前の回が消えてしまいます。シリーズの最初の日付は保ち、時刻と長さだけを反映します。
- */
-function timesForSeries(master, instance, patch) {
-  const before = toRange(instance);
-  const after = toRange(patch);
-  const typeChanged = Boolean(patch.start.date) !== Boolean(master.start.date);
-  if (typeChanged || toYmd(before.start) !== toYmd(after.start)) {
-    throw new Error('日付や「終日」の変更は、すべての回にはまとめて反映できません。「この回だけ」を選んでください');
-  }
-  const firstDay = toYmd(toRange(master).start);
-  const length = after.end - after.start;
-  if (patch.start.date) {
-    return { start: { date: firstDay }, end: { date: addDays(firstDay, Math.round(length / 86400000)) } };
-  }
-  const start = jstDate(firstDay, toHm(after.start));
-  return { start: toTimed(start), end: toTimed(new Date(start.getTime() + length)) };
+/** 繰り返しの元になっている予定を読みます。繰り返しの決まりは、この予定だけが持っています。 */
+export const getMaster = (event) => getEvent(event.calendarId, event.recurringEventId);
+
+/** 選んだ回と、繰り返しの元の予定、その前後の各回（個別に消した回も含む）をまとめて読みます。 */
+export async function loadSeries(calendarId, eventId) {
+  const instance = await getEvent(calendarId, eventId);
+  const master = await getEvent(calendarId, instance.recurringEventId);
+  const slot = slotOf(instance);
+  const isEndless = !/UNTIL|COUNT/.test(master.recurrence?.join());
+  const instances = await listAll(`${eventsUrl(calendarId)}/${encodeURIComponent(master.id)}/instances`, {
+    showDeleted: 'true',
+    maxResults: '2500',
+    // 前の日へ移した回も見つかるよう、少し前から読みます。終わりの無い繰り返しは2年先までにします。
+    timeMin: jstDate(addDays(slot, -60)).toISOString(),
+    ...(isEndless && { timeMax: jstDate(addDays(slot, 731)).toISOString() }),
+  });
+  return { master, instance, instances };
 }
 
-const toTimed = (date) => ({ dateTime: date.toISOString(), timeZone: 'Asia/Tokyo' });
+/** 選んだ回から後をまとめて変更します。series は loadSeries の結果です。 */
+export async function updateFuture(calendarId, series, patch, repeat) {
+  const { master, instance } = series;
+  const isTextOnly = !patch.start && repeat === undefined;
+  // 最初の回の名前や場所だけなら、分ける必要がないので元の予定をそのまま直します。
+  if (isTextOnly && isFirst(series) && !differsFromSeries(instance, master)) {
+    await updateEvent(calendarId, master.id, patch);
+    return;
+  }
+  const { past, next } = splitSeries({ ...series, patch, repeat });
+  // 途中で失敗しても予定が無くならないよう、必ず新しい予定を作ってから元の予定を区切ります。
+  // idを先に決めておくと、作成の返事だけが途切れたときも、作られた予定を消せます。
+  const id = crypto.randomUUID().replaceAll('-', '');
+  try {
+    await createEvent(calendarId, { id, ...next });
+  } catch (error) {
+    await deleteEvent(calendarId, id).catch(() => {});
+    throw error;
+  }
+  try {
+    if (past) await updateEvent(calendarId, master.id, { recurrence: past });
+    else await deleteEvent(calendarId, master.id);
+  } catch (error) {
+    if (await isCut(calendarId, master.id, past)) return;
+    await deleteEvent(calendarId, id).catch(() => {
+      throw new Error('途中で通信が切れたため、同じ予定が二重になっているかもしれません。カレンダーを確かめてください');
+    });
+    throw error;
+  }
+}
+
+/** 返事だけが途切れて、実は元の予定を区切れていたかどうかを確かめます。 */
+async function isCut(calendarId, masterId, past) {
+  let master;
+  try {
+    master = await getEvent(calendarId, masterId);
+  } catch (error) {
+    if (error.status === 404 || error.status === 410) return !past;
+    throw new Error('途中で通信が切れたため、同じ予定が二重になっているかもしれません。カレンダーを確かめてください');
+  }
+  if (master.status === 'cancelled') return !past;
+  const ruleOf = (lines) => lines?.find((line) => line.startsWith('RRULE:'))?.split(/[:;]/).sort().join();
+  return Boolean(past) && ruleOf(master.recurrence) === ruleOf(past);
+}
+
+/** 選んだ回から後をまとめて削除します。過去の回は残ります。 */
+export async function deleteFuture(calendarId, eventId) {
+  const instance = await getEvent(calendarId, eventId);
+  const master = await getEvent(calendarId, instance.recurringEventId);
+  if (isFirst({ master, instance })) await deleteEvent(calendarId, master.id);
+  else await updateEvent(calendarId, master.id, { recurrence: endBefore({ master, instance }) });
+}
 
 /** 終日⇔時刻つきを切り替えたとき、以前の形式の値が残らないように明示的に消します。 */
 function clearOtherForm(time) {

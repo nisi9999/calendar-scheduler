@@ -2,6 +2,8 @@
 import { h } from './dom.js';
 import { formatDayHeader, formatEventTime, formatTime } from './format.js';
 import { openEventForm } from './eventForm.js';
+import { notifySaved, removeEvent } from './eventSave.js';
+import { errorContent } from './notice.js';
 import { data, selfEmail, AGENDA_DAYS } from '../data.js';
 import { groupByDay } from '../logic/agenda.js';
 import { findOverlaps } from '../logic/overlap.js';
@@ -40,22 +42,36 @@ function renderEvent(event, ymd, isOverlapping) {
       sub && h('span', { class: 'sub' }, sub)));
 }
 
-/** 予定を押したときの画面を開きます。変更できる予定なら変更画面、できなければ中身を見るだけの画面です。 */
+/** 予定を押したときの画面です。まず中身を見せ、変更できる予定なら「編集」と「削除」を出します。 */
 export function openEvent(event) {
-  if (canEdit(event, selfEmail())) openEventForm({ event });
-  else openDetail(event);
-}
-
-/** 変更できない予定は、中身を見るだけの画面を出します。 */
-function openDetail(event) {
-  const dialog = h('dialog', { class: 'sheet', onclose: () => dialog.remove() },
+  const editable = canEdit(event, selfEmail());
+  const errorBox = h('div', { class: 'form-error', role: 'alert', hidden: true });
+  const edit = h('button', { type: 'button', class: 'primary', onclick: () => { dialog.close(); openEventForm({ event }); } }, '編集');
+  const remove = h('button', { type: 'button', class: 'danger', onclick: async () => {
+    errorBox.hidden = true;
+    edit.disabled = remove.disabled = true;
+    try {
+      if (!(await removeEvent(event))) return;
+      dialog.close();
+      notifySaved();
+    } catch (error) {
+      errorBox.replaceChildren(...errorContent(error));
+      errorBox.hidden = false;
+    } finally {
+      edit.disabled = remove.disabled = false;
+    }
+  } }, '予定を削除');
+  const calendarName = event.calendarId === selfEmail() ? 'メイン' : event.calendarName;
+  const dialog = h('dialog', { class: 'sheet event-detail', onclose: () => dialog.remove() },
     h('h2', {}, event.summary || '（タイトルなし）'),
     h('p', {}, formatPeriod(event)),
+    event.recurringEventId && h('p', { class: 'sub' }, '↻ 繰り返しの予定'),
     event.location && h('p', {}, event.location),
     event.description && h('p', { class: 'memo' }, plainText(event.description)),
-    h('p', { class: 'sub' }, `${event.calendarId === selfEmail() ? 'メイン' : event.calendarName}・この予定はアプリでは見るだけです`),
+    h('p', { class: 'sub' }, editable ? calendarName : `${calendarName}・この予定はアプリでは見るだけです`),
+    errorBox,
     h('div', { class: 'buttons' },
-      event.htmlLink?.startsWith('https://')
+      editable ? [edit, remove] : event.htmlLink?.startsWith('https://')
         && h('a', { class: 'button primary', href: event.htmlLink, target: '_blank', rel: 'noopener' }, 'Googleカレンダーで開く'),
       h('button', { type: 'button', onclick: () => dialog.close() }, '閉じる')));
   document.body.append(dialog);

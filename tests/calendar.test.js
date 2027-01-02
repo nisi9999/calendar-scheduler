@@ -40,49 +40,77 @@ test('続きのページがあれば最後まで読む', async () => {
 test('作成・変更・削除のどれも通知を送らない', async () => {
   const calls = stubFetch([token, ['calendars/work/events', (c) => (c.method === 'DELETE' ? new Response(null, { status: 204 }) : json({ id: 'n' }))]]);
   await cal.createEvent('work', { summary: 'ジム' });
-  await cal.updateEvent('work', 'n', { summary: '泳ぐ' }, 'this');
-  await cal.deleteEvent('work', 'n', 'this');
+  await cal.updateEvent('work', 'n', { summary: '泳ぐ' });
+  await cal.deleteEvent('work', 'n');
   const writes = calls.filter((c) => c.url.includes('calendars/'));
   expect(writes.map((c) => c.method)).toEqual(['POST', 'PATCH', 'DELETE']);
   expect(writes.every((c) => c.url.includes('sendUpdates=none'))).toBe(true);
 });
 test('時刻つき⇔終日を切り替えるとき、前の形式を消す指定を付ける', async () => {
   const calls = stubFetch([token, ['work/events', () => json({})]]);
-  await cal.updateEvent('work', 'n', { start: { date: '2027-01-05' }, end: { date: '2027-01-06' } }, 'this');
+  await cal.updateEvent('work', 'n', { start: { date: '2027-01-05' }, end: { date: '2027-01-06' } });
   expect(calls.at(-1).body.start).toEqual({ date: '2027-01-05', dateTime: null, timeZone: null });
 });
 
-const series = (master, instance) => stubFetch([token,
-  [/GET .*work\/events\/m_1/, () => json({ id: 'm_1', recurringEventId: 'm', ...instance })],
-  [/GET .*work\/events\/m\b/, () => json({ id: 'm', ...master })],
-  [/(PATCH|DELETE) .*work\/events\/m\?/, (c) => (c.method === 'DELETE' ? new Response(null, { status: 204 }) : json({}))],
+const timed = (s, e) => ({ start: { dateTime: `${s}:00+09:00`, timeZone: 'Asia/Tokyo' }, end: { dateTime: `${e}:00+09:00`, timeZone: 'Asia/Tokyo' } });
+const master = { id: 'm', summary: 'ジム', ...timed('2027-01-05T10:00', '2027-01-05T11:00'), recurrence: ['RRULE:FREQ=WEEKLY'] };
+const nth = (ymd) => ({ id: `m_${ymd}`, recurringEventId: 'm', summary: 'ジム', originalStartTime: { dateTime: `${ymd}T10:00:00+09:00` }, ...timed(`${ymd}T10:00`, `${ymd}T11:00`) });
+/** 繰り返し予定のあるGoogleの代わりです。patch で、過去を区切るときの応答を変えられます。 */
+const google = ({ patch = () => json({}), create = (c) => json(c.body), current = () => master } = {}) => stubFetch([token,
+  [/GET .*\/events\/m\/instances/, () => json({ items: [nth('2027-01-19'), nth('2027-01-26')] })],
+  [/GET .*\/events\/m_/, (c) => json(nth(c.url.match(/m_([\d-]+)/)[1]))],
+  [/GET .*\/events\/m$/, () => json(current())],
+  [/PATCH /, patch],
+  [/POST /, create],
+  [/DELETE /, () => new Response(null, { status: 204 })],
 ]);
-const timed = (s, e) => ({ start: { dateTime: `${s}:00+09:00` }, end: { dateTime: `${e}:00+09:00` } });
+const writes = (calls) => calls.filter((c) => c.method !== 'GET' && c.url.includes('/calendars/'));
+const later = timed('2027-01-19T18:30', '2027-01-19T20:00');
 
-test('「すべて」の時刻変更は、シリーズの開始日を変えずに時刻と長さだけ変える', async () => {
-  const calls = series(timed('2027-01-05T10:00', '2027-01-05T11:00'), timed('2027-01-19T10:00', '2027-01-19T11:00'));
-  await cal.updateEvent('work', 'm_1', { summary: 'x', ...timed('2027-01-19T18:30', '2027-01-19T20:00') }, 'all');
-  const { body } = calls.at(-1);
-  expect(body.summary).toBe('x');
-  expect(new Date(body.start.dateTime).toISOString()).toBe('2027-01-05T09:30:00.000Z');
-  expect(new Date(body.end.dateTime).toISOString()).toBe('2027-01-05T11:00:00.000Z');
-  expect(body.start.timeZone).toBe('Asia/Tokyo');
+test('「今後」の変更は、新しい予定を作ってから過去を区切る', async () => {
+  const calls = google();
+  await cal.updateFuture('work', await cal.loadSeries('work', 'm_2027-01-19'), later);
+  const [create, patch] = writes(calls);
+  expect([create.method, patch.method]).toEqual(['POST', 'PATCH']);
+  expect(create.body).toMatchObject({ summary: 'ジム', ...later, recurrence: ['RRULE:FREQ=WEEKLY'] });
+  expect(patch.url).toContain('/events/m?');
+  expect(patch.body).toEqual({ recurrence: ['RRULE:FREQ=WEEKLY;UNTIL=20270118T145959Z'] });
+  expect(writes(calls).every((c) => c.url.includes('sendUpdates=none'))).toBe(true);
 });
-test('「すべて」で終日予定の中身を変えても開始日は動かない', async () => {
-  const calls = series({ start: { date: '2027-01-05' }, end: { date: '2027-01-06' } }, { start: { date: '2027-01-12' }, end: { date: '2027-01-13' } });
-  await cal.updateEvent('work', 'm_1', { start: { date: '2027-01-12' }, end: { date: '2027-01-14' } }, 'all');
-  expect(calls.at(-1).body).toMatchObject({ start: { date: '2027-01-05' }, end: { date: '2027-01-07' } });
+test('過去を区切れなかったら、作った予定を消して元に戻す', async () => {
+  const calls = google({ patch: () => json({}, 500) });
+  await expect(cal.updateFuture('work', await cal.loadSeries('work', 'm_2027-01-19'), later)).rejects.toMatchObject({ status: 500 });
+  const all = writes(calls);
+  expect(all.at(-1)).toMatchObject({ method: 'DELETE', url: expect.stringContaining(`/events/${all[0].body.id}?`) });
 });
-test('「すべて」で日付や終日を変えようとしたら、送らずに理由を伝える', async () => {
-  const calls = series(timed('2027-01-05T10:00', '2027-01-05T11:00'), timed('2027-01-19T10:00', '2027-01-19T11:00'));
-  await expect(cal.updateEvent('work', 'm_1', timed('2027-01-20T10:00', '2027-01-20T11:00'), 'all')).rejects.toThrow('この回だけ');
-  await expect(cal.updateEvent('work', 'm_1', { start: { date: '2027-01-19' }, end: { date: '2027-01-20' } }, 'all')).rejects.toThrow('この回だけ');
-  expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
+test('返事だけが途切れて実は区切れていたら、新しい予定は消さない', async () => {
+  let cut = false;
+  const calls = google({ patch: () => { cut = true; throw new TypeError('通信'); }, current: () => (cut ? { ...master, recurrence: ['RRULE:FREQ=WEEKLY;UNTIL=20270118T145959Z'] } : master) });
+  await cal.updateFuture('work', await cal.loadSeries('work', 'm_2027-01-19'), later);
+  expect(writes(calls).some((c) => c.method === 'DELETE')).toBe(false);
 });
-test('「すべて」の削除は繰り返しの元の予定を消す', async () => {
-  const calls = series({}, {});
-  await cal.deleteEvent('work', 'm_1', 'all');
-  expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: expect.stringContaining('/events/m?') });
+test('新しい予定を作れなければ、元の予定には触らない', async () => {
+  const calls = google({ create: () => json({}, 500) });
+  await expect(cal.updateFuture('work', await cal.loadSeries('work', 'm_2027-01-19'), later)).rejects.toMatchObject({ status: 500 });
+  expect(writes(calls).some((c) => c.url.includes('/events/m?'))).toBe(false);
+});
+test('最初の回の名前だけを変えるときは、分けずに元の予定を直す', async () => {
+  const calls = google();
+  await cal.updateFuture('work', await cal.loadSeries('work', 'm_2027-01-05'), { summary: '泳ぐ' });
+  expect(writes(calls).map((c) => [c.method, c.body])).toEqual([['PATCH', { summary: '泳ぐ' }]]);
+});
+test('最初の回の時刻を変えるときは、作り直して元の予定を消す', async () => {
+  const calls = google();
+  await cal.updateFuture('work', await cal.loadSeries('work', 'm_2027-01-05'), timed('2027-01-05T18:00', '2027-01-05T19:00'));
+  expect(writes(calls).map((c) => c.method)).toEqual(['POST', 'DELETE']);
+});
+test('「今後」の削除は過去を残し、最初の回からなら全部を消す', async () => {
+  let calls = google();
+  await cal.deleteFuture('work', 'm_2027-01-19');
+  expect(writes(calls).map((c) => [c.method, c.body])).toEqual([['PATCH', { recurrence: ['RRULE:FREQ=WEEKLY;UNTIL=20270118T145959Z'] }]]);
+  calls = google();
+  await cal.deleteFuture('work', 'm_2027-01-05');
+  expect(writes(calls)).toMatchObject([{ method: 'DELETE', url: expect.stringContaining('/events/m?') }]);
 });
 test('カレンダー一覧がまだ空なら、読み直してから予定を探す（重なりの見落としを防ぐ）', async () => {
   stubFetch([token, ['calendarList', () => json({ items: [{ id: 'work', summary: '仕事', accessRole: 'owner' }] })],

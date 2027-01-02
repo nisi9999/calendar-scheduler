@@ -74,7 +74,7 @@ async function memoApi(request, url, content) {
 }
 
 /** 繰り返し予定を1回ずつに分けます。個別に変更・削除した回（exceptions）も反映します。 */
-function instances(event) {
+function instances(event, withDeleted = false) {
   if (!event.recurrence) return [event];
   const rule = Object.fromEntries(event.recurrence[0].replace('RRULE:', '').split(';').map((p) => p.split('=')));
   const { start, end } = toRange(event);
@@ -88,8 +88,9 @@ function instances(event) {
       ? { start: { date: toYmd(move(start)) }, end: { date: toYmd(move(end)) } }
       : { start: { dateTime: move(start).toISOString() }, end: { dateTime: move(end).toISOString() } };
     const { recurrence, exceptions, ...rest } = event;
-    return { ...rest, ...times, id, recurringEventId: event.id, ...exceptions?.[id] };
-  }).filter((e) => e.status !== 'cancelled');
+    if (recurrence.some((line) => line.startsWith('EXDATE') && line.includes(ymd.replaceAll('-', '')))) return null;
+    return { ...rest, ...times, id, recurringEventId: event.id, originalStartTime: times.start, ...exceptions?.[id] };
+  }).filter((e) => e && (withDeleted || e.status !== 'cancelled'));
 }
 const merge = (target, patch) => {
   for (const [key, value] of Object.entries(patch)) {
@@ -101,7 +102,7 @@ const merge = (target, patch) => {
 };
 
 function calendarApi(method, url, body) {
-  const [, calendarId, , eventId] = url.pathname.match(/calendars\/([^/]+)\/events(\/(.+))?$/).map((s) => s && decodeURIComponent(s));
+  const [, calendarId, , eventId] = url.pathname.match(/calendars\/([^/]+)\/events(\/([^/]+))?(?:\/instances)?$/).map((s) => s && decodeURIComponent(s));
   const list = events[calendarId];
   if (method === 'POST') {
     const created = { id: `new${nextId++}`, ...mine, ...body };
@@ -115,10 +116,11 @@ function calendarApi(method, url, body) {
     if (link) return [200, { items: list.filter((e) => e.extendedProperties?.private?.[link[0]] === link[1]) }];
     const word = url.searchParams.get('q');
     if (word) return [200, { items: list.filter((e) => e.description?.includes(word)) }];
-    return [200, { items: list.flatMap(instances).filter((e) => { const r = toRange(e); return r.start < max && r.end > min; }) }];
+    return [200, { items: list.flatMap((e) => instances(e)).filter((e) => { const r = toRange(e); return r.start < max && r.end > min; }) }];
   }
   const master = list.find((e) => e.id === eventId);
-  const instance = list.flatMap(instances).find((e) => e.id === eventId);
+  const instance = list.flatMap((e) => instances(e)).find((e) => e.id === eventId);
+  if (master && url.pathname.endsWith('/instances')) return [200, { items: instances(master, true) }];
   if (!master && !instance) return [404, { error: { message: 'Not Found' } }];
   if (method === 'GET') return [200, master ?? instance];
   if (master) {
@@ -162,6 +164,8 @@ function sheetsApi(method, url, body) {
   return [200, {}];
 }
 
+let failWrites = 0; // 続けて失敗させる書き込みの数
+
 async function route(request, url, body, content) {
   const { pathname } = url;
   if (/^\/memos(\/|$)/.test(pathname)) return memoApi(request, url, content);
@@ -190,11 +194,13 @@ async function route(request, url, body, content) {
   if (pathname === '/auth/start') { sessionValid = true; return [302, null, { Location: '/#session=dev' }]; }
   if (pathname === '/token') return sessionValid ? [200, { access_token: 'dev', expires_in: 3600 }] : [401, { error: 'relogin' }];
   if (pathname === '/logout') return [204];
+  if (pathname === '/__dev/fail') { failWrites = Number(url.searchParams.get('skip') ?? 0) + 1; return [200, {}]; }
   if (pathname === '/__dev/expire') { sessionValid = false; return [200, { sessionValid }]; }
   if (pathname === '/__dev/state') return [200, { events, rows, groups, log }];
   if (/^\/(calendar|drive|sheets)\//.test(pathname)) {
     if (!sessionValid) return [401, {}];
     if (request.method !== 'GET') log.push({ method: request.method, path: decodeURIComponent(pathname), query: url.search, body });
+    if (request.method !== 'GET' && pathname.startsWith('/calendar/') && failWrites && --failWrites === 0) return [500, { error: { message: '失敗の練習' } }];
     if (pathname.startsWith('/drive/')) return [200, { files: [{ id: 'SHEET' }] }];
     if (pathname.startsWith('/sheets/')) return sheetsApi(request.method, url, body);
     return pathname.endsWith('calendarList') ? [200, { items: calendars }] : calendarApi(request.method, url, body);
