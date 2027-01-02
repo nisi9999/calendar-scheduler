@@ -31,6 +31,7 @@ const FILES = [
   'src/google/ocr.js',
   'src/google/sheets.js',
   'src/logic/agenda.js',
+  'src/logic/alerts.js',
   'src/logic/busy.js',
   'src/logic/calendarRange.js',
   'src/logic/editable.js',

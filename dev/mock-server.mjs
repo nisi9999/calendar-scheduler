@@ -24,7 +24,7 @@ const timed = (from, s, to, e) => ({ start: { dateTime: `${day(from)}T${s}:00+09
 const mine = { organizer: { self: true }, creator: { email: ME }, htmlLink: 'https://calendar.google.com/' };
 
 const calendars = [
-  { id: ME, summary: ME, primary: true, accessRole: 'owner' },
+  { id: ME, summary: ME, primary: true, accessRole: 'owner', defaultReminders: [{ method: 'popup', minutes: 30 }] },
   { id: 'work', summary: '仕事', accessRole: 'owner' },
   { id: 'holiday', summary: '日本の祝日', accessRole: 'reader' },
 ];

@@ -1,5 +1,6 @@
 // 「予定を入れる」画面の入力値と、Googleカレンダーの予定データを相互に変換します。
 import { toRange, toYmd, toHm, jstDate, addDays } from './time.js';
+import { readAlert, toReminders } from './alerts.js';
 import { buildRRule, expandDates, weekdayOf } from './recurrence.js';
 
 const HOUR = 60 * 60 * 1000;
@@ -12,12 +13,18 @@ export function defaultValues({ start, end } = {}, now = new Date()) {
   return {
     title: '', allDay: false,
     startDate, startTime: toHm(from), endDate: toYmd(to), endTime: toHm(to),
-    location: '', memo: '', free: false, calendarId: '',
+    location: '', memo: '', free: false, calendarId: '', alert: 'default',
     repeat: {
       on: false, freq: 'WEEKLY', byDay: [weekdayOf(startDate)],
       endType: 'until', until: addDays(startDate, 90), count: 10,
     },
   };
+}
+
+/** その日の、今から見て次のちょうどの時刻を返します。翌日にずれる23時台は、その日の23時にします。 */
+export function nextHourOn(ymd, now = new Date()) {
+  const next = new Date(Math.ceil(now.getTime() / HOUR) * HOUR);
+  return jstDate(ymd, toYmd(next) === toYmd(now) ? toHm(next) : '23:00');
 }
 
 /** 既にある予定を、画面の入力値に直します。 */
@@ -34,6 +41,7 @@ export function eventToValues(event) {
     memo: event.description ?? '',
     free: event.transparency === 'transparent',
     calendarId: event.calendarId,
+    alert: readAlert(event),
   };
 }
 
@@ -68,6 +76,7 @@ export function valuesToBody(values) {
     transparency: values.free ? 'transparent' : 'opaque',
     ...toTimes(values),
   };
+  if (values.alert && values.alert !== 'default') body.reminders = toReminders(values.alert);
   if (values.repeat.on) body.recurrence = [ruleOf(values)];
   return body;
 }
@@ -87,6 +96,7 @@ export function changedFields(event, values, { withTimes = false } = {}) {
   for (const key of ['summary', 'location', 'description', 'transparency']) {
     if (!same(key)) patch[key] = after[key];
   }
+  if (values.alert && values.alert !== readAlert(event)) patch.reminders = toReminders(values.alert);
   // 開始と終了は必ず組で送り、片方だけ変わって前後が逆になるのを防ぎます。
   // 繰り返しを付けるときは、時刻の基準（日本時間）も必要なので、変わっていなくても送ります。
   if (withTimes || !same('start') || !same('end')) Object.assign(patch, { start: after.start, end: after.end });

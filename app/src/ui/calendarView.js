@@ -8,7 +8,8 @@ import { enableSwipe } from './swipePages.js';
 import { HOUR_HEIGHT, renderTimeGrid } from './timeGrid.js';
 import { renderMonthGrid } from './monthGrid.js';
 import { data, eventsIn, loadRange, reloadRange } from '../data.js';
-import { rangeOf, stepDate } from '../logic/calendarRange.js';
+import { covers, rangeOf, stepDate } from '../logic/calendarRange.js';
+import { nextHourOn } from '../logic/eventBody.js';
 import { jstDate, toYmd, toHm, addDays } from '../logic/time.js';
 
 const MODE_KEY = 'cs.calendarMode';
@@ -49,6 +50,11 @@ export function mountCalendarView(container, { state = mainState, compact = fals
   const dateAt = (direction) => (direction ? stepDate(state.mode, state.date ?? todayYmd(), direction, todayYmd()) : state.date);
   const rangeAt = (direction) => rangeOf(state.mode, dateAt(direction) ?? todayYmd(), todayYmd());
   const step = (direction) => go(dateAt(direction));
+  /** 「＋」で作る予定の開始です。今日が見えていれば指定せず（次のちょうどの時刻）、見えていなければ見ている日にします。 */
+  const newStart = () => {
+    const { from, days } = rangeAt(0);
+    return state.date && !covers(from, days, { from: todayYmd(), days: 1 }) ? nextHourOn(state.date) : undefined;
+  };
   const modeButtons = MODES.map(([mode, label]) => h('button', {
     type: 'button',
     onclick: () => {
@@ -66,7 +72,7 @@ export function mountCalendarView(container, { state = mainState, compact = fals
       h('button', { type: 'button', class: 'small', 'aria-label': '次へ', onclick: () => step(1) }, '›'),
       h('h2', {}, h('span', { class: 'jump' }, title, picker), status),
       !compact && h('div', { class: 'switcher', role: 'group', 'aria-label': 'カレンダーの表示' }, modeButtons),
-      h('button', { type: 'button', class: 'primary', 'aria-label': '予定を入れる', onclick: () => openEventForm() }, compact ? '＋' : '＋ 予定')),
+      h('button', { type: 'button', class: 'primary', 'aria-label': '予定を入れる', onclick: () => openEventForm({ start: newStart() }) }, compact ? '＋' : '＋ 予定')),
     frame);
   container.append(root);
   shown = { root, range: rangeAt(0), state };

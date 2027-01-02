@@ -1,5 +1,6 @@
 // 週と日の表示で、予定を動かしたり伸び縮みさせたりする操作です。
 // 指では長押しで予定を選び、そのまま動かすか、出てきた2つの丸をつまみます。マウスでは、そのままつかめます。
+// 空いている所の長押しは、新しい予定の時刻を決める操作になります。
 import { h } from './dom.js';
 import { holdUpdates } from './dragTodo.js';
 import { notifySaved, saveChanges } from './eventSave.js';
@@ -38,6 +39,19 @@ document.addEventListener('pointerdown', (e) => {
   if (e.target.matches('.week-day')) addEventListener('pointerup', () => { ignoreClickUntil = performance.now() + 400; }, { once: true });
 }, true);
 
+/** 指やマウスの動きを追い始めます。 */
+function track(e, target) {
+  gesture = {
+    ...target, id: e.pointerId, active: false, times: target.range,
+    x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY,
+    grabbed: minutesAt(e.clientY, target.column.getBoundingClientRect()),
+  };
+  addEventListener('pointermove', move, true);
+  addEventListener('pointerup', up, true);
+  addEventListener('pointercancel', cancel, true);
+  addEventListener('keydown', cancelByKey, true);
+}
+
 /** マス目の予定を、ドラッグできるようにします。top と height は、マス目の中での位置（px）です。 */
 export function enableEventDrag(column, chip, event, { top, height }) {
   const ymd = column.dataset.ymd;
@@ -67,15 +81,7 @@ export function enableEventDrag(column, chip, event, { top, height }) {
 
   function press(e, mode) {
     if (gesture || saving) return;
-    const box = column.getBoundingClientRect();
-    gesture = {
-      id: e.pointerId, mode, event, range, chip, column, ymd, active: false,
-      x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, grabbed: minutesAt(e.clientY, box), times: range,
-    };
-    addEventListener('pointermove', move, true);
-    addEventListener('pointerup', up, true);
-    addEventListener('pointercancel', cancel, true);
-    addEventListener('keydown', cancelByKey, true);
+    track(e, { mode, event, range, chip, column, ymd });
   }
 
   chip.addEventListener('pointerdown', (e) => {
@@ -103,6 +109,34 @@ export function enableEventDrag(column, chip, event, { top, height }) {
     chip.classList.add('picked');
     column.append(...handles());
   }
+}
+
+/**
+ * 空いている所を長押しすると新しい予定の枠が出て、指を離した時刻で onCreate(開始) を呼びます。
+ * マウスでは、押すだけで呼びます。startAt(y) は、マス目の中の位置から最初の時刻を返します。
+ */
+export function enableCreate(column, startAt, onCreate) {
+  let isMouse = false;
+  let held = false;
+  const startOf = (e) => startAt(e.clientY - column.getBoundingClientRect().top);
+
+  column.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0 || e.target !== column) return;
+    isMouse = e.pointerType === 'mouse';
+    held = false;
+    if (isMouse || gesture || saving) return;
+    const start = startOf(e);
+    track(e, {
+      mode: 'move', event: { summary: '新規予定' }, chip: h('span'), column, ymd: column.dataset.ymd, onCreate,
+      range: { start, end: new Date(start.getTime() + 60 * 60 * 1000) },
+    });
+    gesture.timer = setTimeout(() => { held = true; begin(); }, LONG_PRESS_MS);
+  });
+  column.addEventListener('click', (e) => { if (e.target === column && isMouse) onCreate(startOf(e)); });
+  column.addEventListener('touchmove', (e) => { if (gesture?.active) e.preventDefault(); }, { passive: false });
+  // 指を離した場所が、開いたばかりの入力画面の上で押されたことにならないようにします。
+  column.addEventListener('touchend', (e) => { if (held) e.preventDefault(); held = false; }, { passive: false });
+  column.addEventListener('contextmenu', (e) => { if (gesture?.active) e.preventDefault(); });
 }
 
 const minutesAt = (y, box) => ((y - box.top) / HOUR_HEIGHT) * 60;
@@ -172,7 +206,8 @@ function up(e) {
   move(e);
   locate();
   ignoreClickUntil = performance.now() + 400;
-  const { event, range, times, preview, chip } = gesture;
+  const { event, range, times, preview, chip, onCreate } = gesture;
+  if (onCreate) { stop(); onCreate(times.start); return; }
   const changed = times.start - range.start || times.end - range.end;
   if (!changed) { stop(); return; }
   stop({ keepPreview: true });

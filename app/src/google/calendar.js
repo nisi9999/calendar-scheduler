@@ -30,6 +30,7 @@ export async function listCalendars() {
     name: item.summaryOverride ?? item.summary,
     primary: item.primary === true,
     accessRole: item.accessRole,
+    defaultReminders: item.defaultReminders ?? [],
   }));
 }
 

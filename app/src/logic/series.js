@@ -1,10 +1,11 @@
 // 繰り返し予定を「選んだ回より前」と「選んだ回から後」に分けるための計算です。
 // Googleには「今後の予定も変更」という操作が無いため、前半を区切り、後半を新しい予定として作ります。
 import { toRange, toYmd, toHm, addDays } from './time.js';
+import { sameReminders } from './alerts.js';
 import { expandDates, formatUntil, weekdayOf, WEEKDAYS } from './recurrence.js';
 
 const TEXT_KEYS = ['summary', 'description', 'location', 'transparency'];
-const COPIED_KEYS = ['colorId', 'visibility', 'reminders', 'extendedProperties', 'attendees', 'guestsCanInviteOthers', 'guestsCanModify', 'guestsCanSeeOtherGuests'];
+const COPIED_KEYS = ['colorId', 'visibility', 'extendedProperties', 'attendees', 'guestsCanInviteOthers', 'guestsCanModify', 'guestsCanSeeOtherGuests'];
 const MAX_EXPAND_DAYS = 366 * 31; // 「毎月・365回」まで数えられる日数です。
 const DAY = 24 * 60 * 60 * 1000;
 const USE_GOOGLE = 'Googleカレンダーで変更してください';
@@ -20,7 +21,8 @@ export function differsFromSeries(instance, master) {
   const length = (event) => toRange(event).end - toRange(event).start;
   return toRange(instance).start.getTime() !== originalStart(instance).getTime()
     || length(instance) !== length(master)
-    || TEXT_KEYS.some((key) => (instance[key] ?? '') !== (master[key] ?? ''));
+    || TEXT_KEYS.some((key) => (instance[key] ?? '') !== (master[key] ?? ''))
+    || !sameReminders(instance.reminders ?? master.reminders, master.reminders);
 }
 
 /** 選んだ回より後で、個別に変えてある回を返します。 */
@@ -44,6 +46,8 @@ export function splitSeries({ master, instance, instances, patch, repeat }) {
   const slot = slotOf(instance);
   const times = patch.start ? { start: patch.start, end: patch.end } : { start: sameKind(instance.start), end: sameKind(instance.end) };
   const next = { ...pick(master, COPIED_KEYS), ...pick({ ...instance, ...patch }, TEXT_KEYS), ...times };
+  const reminders = patch.reminders ?? instance.reminders ?? master.reminders;
+  if (reminders) next.reminders = reminders.useDefault ? { useDefault: true } : reminders;
   const past = isFirst({ master, instance }) ? null : endBefore({ master, instance });
   if (repeat === null) return { past, next };
 

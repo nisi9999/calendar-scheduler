@@ -1,14 +1,19 @@
-// 「予定を入れる」「予定を変更する」画面です。
-import { h, field, select } from './dom.js';
+// 予定を新しく作る・編集する画面です。Apple純正のカレンダーに並びと操作を合わせています。
+// 新しく作るときは、上の切り替えで To Do も足せます。
+import { h, select } from './dom.js';
 import { confirmDialog } from './confirm.js';
 import { confirmConflicts, notifySaved, removeEvent, saveChanges } from './eventSave.js';
-import { errorContent } from './notice.js';
-import { writableCalendars } from '../data.js';
+import { errorContent, showNotice } from './notice.js';
+import { data, writableCalendars } from '../data.js';
 import { createEvent, getMaster } from '../google/calendar.js';
+import { addTodo } from '../google/sheets.js';
+import { alertOptions } from '../logic/alerts.js';
 import { jstDate } from '../logic/time.js';
 import { weekdayOf } from '../logic/recurrence.js';
 import { readRepeat } from '../logic/series.js';
 import { linkedTodoId } from '../logic/todoEvents.js';
+import { groupNames, UNGROUPED } from '../logic/todoGroups.js';
+import { newTodo } from '../logic/todoRows.js';
 import { defaultValues, eventToValues, validateValues, valuesToBody } from '../logic/eventBody.js';
 
 const DRAFT_KEY = 'cs.draft';
@@ -24,13 +29,17 @@ export function restoreDraft() {
   }
 }
 
-/** event を渡すと変更、渡さなければ新規作成になります。values は下書きから戻すときに使います。 */
-export function openEventForm({ start, end, event, values: draftValues } = {}) {
+/** 1行分です。見出しを左、入力欄を右に置きます。 */
+const row = (label, ...controls) => h('label', { class: 'form-row' }, h('span', {}, label), controls);
+const card = (...rows) => h('div', { class: 'form-card' }, rows);
+
+/** event を渡すと変更、渡さなければ新規作成になります。values・todo・kind は下書きから戻すときに使います。 */
+export function openEventForm({ start, end, event, values: draftValues, todo = { due: '', group: '' }, kind = 'event' } = {}) {
   const calendars = writableCalendars();
   const values = draftValues ?? (event ? eventToValues(event) : { ...defaultValues({ start, end }), calendarId: calendars[0]?.id ?? 'primary' });
   let dirty = Boolean(draftValues);
 
-  const saveDraft = () => localStorage.setItem(DRAFT_KEY, JSON.stringify({ event, values }));
+  const saveDraft = () => localStorage.setItem(DRAFT_KEY, JSON.stringify({ event, values, todo, kind }));
   const changed = () => { dirty = true; saveDraft(); };
   const close = () => { localStorage.removeItem(DRAFT_KEY); dialog.close(); };
   const askClose = async () => {
@@ -39,7 +48,7 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
 
   // --- 入力欄 ---
   const bind = (key, props) => h(props.tag ?? 'input', {
-    ...props, tag: undefined, value: values[key], oninput: (e) => { values[key] = e.target.value; changed(); },
+    ...props, tag: undefined, value: values[key], oninput: (e) => { values[key] = e.target.value; changed(); syncSave(); },
   });
   // Enter（iPhoneの「完了」）では保存せず、キーボードを閉じるだけにします。日時を決める前の誤保存を防ぐためです。
   const onkeydown = (e) => {
@@ -47,9 +56,9 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
     e.preventDefault();
     e.target.blur();
   };
-  const title = bind('title', { onkeydown, type: 'text', placeholder: '例：ジム', autocomplete: 'off', enterKeyHint: 'done' });
-  const location = bind('location', { onkeydown, type: 'text', autocomplete: 'off' });
-  const memo = bind('memo', { tag: 'textarea', rows: 3 });
+  const title = bind('title', { onkeydown, type: 'text', placeholder: 'タイトル', 'aria-label': 'タイトル', autocomplete: 'off', enterKeyHint: 'done' });
+  const location = bind('location', { onkeydown, type: 'text', placeholder: '場所', 'aria-label': '場所', autocomplete: 'off' });
+  const memo = bind('memo', { tag: 'textarea', rows: 4, placeholder: 'メモ', 'aria-label': 'メモ' });
   const inputs = {
     startDate: h('input', { type: 'date', 'aria-label': '開始日' }),
     startTime: h('input', { type: 'time', 'aria-label': '開始時刻' }),
@@ -68,7 +77,12 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
   } });
   const free = h('input', { type: 'checkbox', onchange: () => { values.free = free.checked; changed(); } });
   const calendar = select(calendars.map((c) => [c.id, c.primary ? 'メイン' : c.name]), values.calendarId, {
-    onchange: () => { values.calendarId = calendar.value; changed(); },
+    onchange: () => { values.calendarId = calendar.value; changed(); syncAlert(); },
+  });
+  const alert = h('select', { onchange: () => { values.alert = alert.value; changed(); } });
+  const due = h('input', { type: 'date', value: todo.due, onchange: () => { todo.due = due.value; changed(); } });
+  const group = select([['', UNGROUPED], ...groupNames(data.groups, data.todos ?? []).map((name) => [name, name])], todo.group, {
+    onchange: () => { todo.group = group.value; changed(); },
   });
   // To Doと結び付いた予定は、完了の印が付く先が1つに決まるよう、繰り返しにはしません。
   const repeat = event && linkedTodoId(event) ? null : repeatFields(values, changed);
@@ -112,6 +126,36 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
     inputs.endTime.hidden = values.allDay;
     free.checked = values.free;
     repeat?.sync();
+    syncAlert();
+  }
+
+  /** 終日かどうかと、カレンダーの標準の通知に合わせて、通知の選択肢を作り直します。 */
+  function syncAlert() {
+    const defaults = data.calendars.find(({ id }) => id === values.calendarId)?.defaultReminders;
+    const options = alertOptions({ allDay: values.allDay, defaults });
+    if (values.alert === 'keep') options.unshift(['keep', '今の設定のまま']);
+    // 時間つきと終日では選べる通知が違うため、合わなくなったら標準に戻します。
+    if (!options.some(([value]) => value === values.alert)) values.alert = 'default';
+    alert.replaceChildren(...options.map(([value, label]) => h('option', { value, selected: value === values.alert }, label)));
+  }
+
+  /** タイトルが空の間は保存できません。 */
+  function syncSave() {
+    saveButton.disabled = busy || !values.title.trim();
+  }
+
+  function setKind(next) {
+    kind = next;
+    syncKind();
+    saveDraft();
+  }
+
+  function syncKind() {
+    const isTodo = kind === 'todo';
+    eventParts.forEach((part) => { part.hidden = isTodo; });
+    todoParts.forEach((part) => { part.hidden = !isTodo; });
+    kindButtons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.kind === kind)));
+    showError();
   }
 
   // --- 保存と削除 ---
@@ -119,31 +163,43 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
   const showError = (...content) => {
     errorBox.replaceChildren(...content);
     errorBox.hidden = content.length === 0;
-    if (content.length) errorBox.scrollIntoView({ block: 'nearest' });
   };
-  const buttons = h('div', { class: 'buttons' },
-    h('button', { type: 'submit', class: 'primary' }, '保存'),
-    event && h('button', { type: 'button', class: 'danger', onclick: () => run(() => removeEvent(event)) }, '削除'),
-    h('button', { type: 'button', onclick: askClose }, 'やめる'));
+  let busy = false;
+  const closeButton = h('button', { type: 'button', class: 'form-icon', 'aria-label': 'やめる', onclick: askClose }, '✕');
+  const saveButton = h('button', { type: 'submit', class: 'form-icon primary', 'aria-label': '保存' }, '✓');
+  const removeButton = event && h('button', { type: 'button', class: 'form-remove danger', onclick: () => run(() => removeEvent(event)) }, '予定を削除');
+  const kindButtons = event ? [] : [['event', '予定'], ['todo', 'To Do']].map(([value, label]) =>
+    h('button', { type: 'button', 'data-kind': value, onclick: () => setKind(value) }, label));
 
   /** 通信中はボタンを押せなくし、失敗したら入力を残したまま理由を表示します。 */
   async function run(action) {
     showError();
-    const all = [...buttons.children];
-    all.forEach((button) => { button.disabled = true; });
+    setBusy(true);
     try {
       if (await action()) {
         close();
-        notifySaved();
+        const isTodo = kind === 'todo';
+        // 予定の画面には出ないので、To Doに入ったことを知らせます。
+        Promise.resolve(notifySaved()).then(() => { if (isTodo) noticeAdded(values.title.trim()); });
       }
     } catch (error) {
       showError(...errorContent(error, saveDraft));
     } finally {
-      all.forEach((button) => { button.disabled = false; });
+      setBusy(false);
     }
   }
 
+  function setBusy(next) {
+    busy = next;
+    for (const button of [closeButton, removeButton, ...kindButtons]) if (button) button.disabled = busy;
+    syncSave();
+  }
+
   async function save() {
+    if (kind === 'todo') {
+      await addTodo(newTodo(values.title.trim(), { due: todo.due || null, memo: values.memo, group: todo.group }));
+      return true;
+    }
     // 繰り返しの欄を触っていなければ、繰り返しの内容は調べず、変更もしません。
     const checked = event && !values.repeat.touched ? { ...values, repeat: { on: false } } : values;
     const problem = validateValues(checked);
@@ -157,23 +213,46 @@ export function openEventForm({ start, end, event, values: draftValues } = {}) {
     return true;
   }
 
-  const form = h('form', { onsubmit: (e) => { e.preventDefault(); run(save); } },
-    h('h2', {}, event ? '予定を変更する' : '予定を入れる'),
-    field('タイトル', title),
-    h('label', { class: 'switch' }, h('span', {}, '終日'), allDay),
-    h('div', { class: 'field' }, h('span', {}, '開始'), h('div', { class: 'pair' }, inputs.startDate, inputs.startTime)),
-    h('div', { class: 'field' }, h('span', {}, '終了'), h('div', { class: 'pair' }, inputs.endDate, inputs.endTime)),
+  const locationRow = h('div', { class: 'form-row' }, location);
+  const eventParts = [
+    locationRow,
+    card(
+      row('終日', allDay),
+      h('div', { class: 'form-row' }, h('span', {}, '開始'), inputs.startDate, inputs.startTime),
+      h('div', { class: 'form-row' }, h('span', {}, '終了'), inputs.endDate, inputs.endTime)),
     repeat?.element,
-    field('場所', location),
-    field('メモ', memo),
-    !event && calendars.length > 1 && field('カレンダー', calendar),
-    h('label', { class: 'switch' }, h('span', {}, '予定なし（空き）として扱う'), free),
-    errorBox,
-    buttons);
-  const dialog = h('dialog', { class: 'sheet', onclose: () => dialog.remove(), oncancel: (e) => { e.preventDefault(); askClose(); } }, form);
+    !event && calendars.length > 1 && card(row('カレンダー', calendar)),
+    h('div', {}, card(row('通知', alert)), h('p', { class: 'hint form-hint' }, 'Googleカレンダーのアプリなどから届きます。')),
+    card(row('予定なし（空き）として扱う', free)),
+  ].filter(Boolean);
+  const todoParts = [card(row('期限', due), row('分類', group))];
+  const form = h('form', { onsubmit: (e) => { e.preventDefault(); if (!saveButton.disabled) run(save); } },
+    h('div', { class: 'form-head' },
+      h('div', { class: 'form-bar' }, closeButton, h('h2', {}, event ? '予定を編集' : '新規'), saveButton),
+      !event && h('div', { class: 'switcher', role: 'group', 'aria-label': '作るもの' }, kindButtons),
+      errorBox),
+    card(h('div', { class: 'form-row' }, title), locationRow),
+    eventParts.slice(1),
+    todoParts,
+    card(h('div', { class: 'form-row' }, memo)),
+    removeButton);
+  const dialog = h('dialog', { class: 'sheet event-form', 'aria-label': event ? '予定を編集' : '新規', onclose: () => dialog.remove(), oncancel: (e) => { e.preventDefault(); askClose(); } }, form);
   sync();
+  syncKind();
+  syncSave();
   document.body.append(dialog);
   dialog.showModal();
+  // 新しく作るときは、すぐタイトルを打てるようにします。
+  if (!event) title.focus();
+}
+
+/** To Doに足したことを知らせます。読み込みの失敗などを知らせている間は、上書きしません。 */
+function noticeAdded(title) {
+  const box = document.getElementById('notice');
+  if (!box.hidden) return;
+  const text = h('span', { role: 'status' }, `To Doに「${title}」を追加しました`);
+  showNotice(text);
+  setTimeout(() => { if (text.isConnected) showNotice(); }, 4000);
 }
 
 /** 繰り返しの設定欄です。 */
@@ -181,9 +260,8 @@ function repeatFields(values, changed) {
   const { repeat } = values;
   const update = (changes) => { Object.assign(repeat, changes, { touched: true }); changed(); sync(); };
 
-  const on = h('input', { type: 'checkbox', onchange: () => update({ on: on.checked }) });
-  const freq = select([['DAILY', '毎日'], ['WEEKLY', '毎週'], ['MONTHLY', '毎月（同じ日付）']], repeat.freq, {
-    onchange: () => update({ freq: freq.value }),
+  const freq = select([['', 'しない'], ['DAILY', '毎日'], ['WEEKLY', '毎週'], ['MONTHLY', '毎月（同じ日付）']], '', {
+    onchange: () => update(freq.value ? { on: true, freq: freq.value } : { on: false }),
   });
   const days = WEEKDAY_LABELS.map(([code, label]) => h('button', {
     type: 'button',
@@ -200,26 +278,27 @@ function repeatFields(values, changed) {
   const until = h('input', { type: 'date', 'aria-label': '終わる日', onchange: () => update({ until: until.value }) });
   const count = h('input', { type: 'number', min: 1, max: 365, inputMode: 'numeric', 'aria-label': '回数', onchange: () => update({ count: Number(count.value) }) });
   const hint = h('p', { class: 'hint' }, 'この日付が無い月は飛ばされます。');
-  const details = h('div', { class: 'repeat' }, field('パターン', freq), dayRow, hint, field('終わり', endType), until, count);
+  const untilRow = row('終わる日', until);
+  const countRow = row('回数', count);
+  const details = h('div', { class: 'repeat' }, dayRow, hint, row('終わり', endType), untilRow, countRow);
 
   function sync() {
-    on.checked = repeat.on;
     details.hidden = !repeat.on;
     dayRow.hidden = repeat.freq !== 'WEEKLY';
     hint.hidden = repeat.freq !== 'MONTHLY' || Number(values.startDate.slice(8)) <= 28;
     WEEKDAY_LABELS.forEach(([code], i) => days[i].setAttribute('aria-pressed', repeat.byDay.includes(code)));
-    freq.value = repeat.freq;
+    freq.value = repeat.on ? repeat.freq : '';
     endType.value = repeat.endType;
     until.value = repeat.until;
-    until.hidden = repeat.endType !== 'until';
+    untilRow.hidden = repeat.endType !== 'until';
     count.value = repeat.count;
-    count.hidden = repeat.endType !== 'count';
+    countRow.hidden = repeat.endType !== 'count';
   }
 
   const note = h('p', { class: 'hint repeat-note', hidden: true });
-  const fields = h('div', {}, h('label', { class: 'switch' }, h('span', {}, '繰り返す'), on), details);
+  const fields = h('div', {}, row('繰り返し', freq), details);
   return {
-    element: h('div', {}, note, fields),
+    element: card(note, fields),
     sync,
     /** 読み込み中や、変えられない繰り返しのときに、入力欄の代わりに説明を出します。 */
     wait(text) {

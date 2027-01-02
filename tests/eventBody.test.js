@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { defaultValues, eventToValues, validateValues, valuesToBody, changedFields, candidateRanges } from '../app/src/logic/eventBody.js';
+import { defaultValues, eventToValues, validateValues, valuesToBody, changedFields, candidateRanges, nextHourOn } from '../app/src/logic/eventBody.js';
 
 const base = {
   title: 'ジム', allDay: false, startDate: '2027-01-05', startTime: '19:00', endDate: '2027-01-05', endTime: '20:00',
@@ -75,4 +75,12 @@ test('重なりを調べる範囲: 1回だけの予定', () => {
 });
 test('重なりを調べる範囲: 繰り返しは全部の回', () => {
   expect(candidateRanges({ ...base, repeat: weekly }).map((r) => r.start.toISOString().slice(0, 10))).toEqual(['2027-01-05', '2027-01-07', '2027-01-12', '2027-01-14']);
+});
+
+test('見ている日に予定を足すときは、その日の、次のちょうどの時刻から始める', () => {
+  const at = (text) => new Date(`${text}+09:00`);
+  expect(nextHourOn('2027-01-09', at('2027-01-05T14:20:00'))).toEqual(at('2027-01-09T15:00:00'));
+  // 23時台は次の時刻が翌日になるため、その日の23時にします。
+  expect(nextHourOn('2027-01-09', at('2027-01-05T23:20:00'))).toEqual(at('2027-01-09T23:00:00'));
+  expect(nextHourOn('2027-01-09', at('2027-01-05T00:00:00'))).toEqual(at('2027-01-09T00:00:00'));
 });

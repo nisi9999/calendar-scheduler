@@ -1,7 +1,7 @@
 // 週と日の表示で使う、時間のマス目です。
 import { h } from './dom.js';
 import { formatDayHeader, formatEventTime } from './format.js';
-import { enableEventDrag } from './eventDrag.js';
+import { enableCreate, enableEventDrag } from './eventDrag.js';
 import { openEventForm } from './eventForm.js';
 import { openEvent } from './eventsView.js';
 import { selfEmail } from '../data.js';
@@ -33,11 +33,9 @@ export function renderTimeGrid({ from, days }, events, today) {
 }
 
 function renderDay(ymd, events, today, overlaps) {
-  const column = h('div', { class: 'week-day', 'data-ymd': ymd, onclick: (e) => {
-    if (e.target !== column) return;
-    // 押した場所を30分単位に直して、その時刻から1時間の予定を作ります。
-    openEventForm({ start: new Date(jstDate(ymd).getTime() + slotAt(e.offsetY, HOUR_HEIGHT) * 60000) });
-  } });
+  const column = h('div', { class: 'week-day', 'data-ymd': ymd });
+  // 押した場所を30分単位に直して、その時刻から1時間の予定を作ります。
+  enableCreate(column, (y) => new Date(jstDate(ymd).getTime() + slotAt(y, HOUR_HEIGHT) * 60000), (start) => openEventForm({ start }));
   for (const { event, from, drawTo, lane, lanes } of layoutDay(events, ymd)) {
     const chip = h('button', { type: 'button', class: `${chipClass(event)} week-event`, onclick: () => openEvent(event) },
       h('span', { class: 'week-name' }, nameOf(event, overlaps)),

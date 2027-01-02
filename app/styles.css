@@ -121,12 +121,7 @@ input:not([type=checkbox]), select, textarea {
 }
 input[type=date], input[type=time] { -webkit-appearance: none; appearance: none; text-align: left; }
 .pair { display: flex; gap: 8px; }
-.pair > :first-child { flex: 3; }
-.pair > :last-child { flex: 2; }
-.switch { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-bottom: 10px; }
 input[type=checkbox] { width: 24px; height: 24px; margin: 0; accent-color: var(--accent); flex: none; }
-.repeat { display: grid; gap: 10px; margin-bottom: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
-.repeat .field { margin: 0; }
 .chips { display: flex; gap: 4px; }
 .chip { flex: 1; min-width: 0; padding: 0 4px; border-radius: 22px; white-space: nowrap; }
 .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
@@ -137,6 +132,40 @@ input[type=checkbox] { width: 24px; height: 24px; margin: 0; accent-color: var(-
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .buttons > * { flex: 1; }
 .buttons > .primary { flex: 2; }
+
+/* 予定の入力画面です。上の✕と✓はいつも見え、項目は白いカードに1行ずつ並べます。 */
+.event-form { padding: 0 16px calc(24px + env(safe-area-inset-bottom)); background: var(--bg); }
+@media (max-width: 599px) { .event-form { height: 100dvh; } } /* 上まで広げて、キーボードが出てもタイトルが隠れないようにします。 */
+.form-head { position: sticky; top: 0; z-index: 1; margin: 0 -16px; padding: 12px 16px 2px; background: var(--bg); }
+.form-head .switcher { margin-bottom: 10px; }
+.form-head .form-error { margin: 0 0 10px; }
+.form-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.form-bar h2 { margin: 0; font-size: 17px; }
+.form-icon { width: 44px; padding: 0; border-radius: 50%; font-size: 20px; line-height: 1; }
+.form-icon:disabled { background: var(--line); border-color: var(--line); color: var(--sub); }
+.form-card { margin-bottom: 18px; padding: 0 16px; border-radius: 18px; background: var(--card); }
+.form-row { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 52px; }
+.form-row > span { flex: 1; }
+.form-row ~ .form-row, .repeat > .form-row { border-top: 1px solid var(--line); }
+.form-row :is(input:not([type=checkbox]), select, textarea) { border: 0; }
+.form-row :is(input[type=text], textarea) { padding-inline: 0; border-radius: 0; background: none; }
+.form-row :is(input[type=text], textarea):focus-visible { outline: none; } /* カーソルで分かるので、枠は出しません。 */
+.form-row textarea { display: block; padding-block: 14px; resize: none; }
+.form-row :is(input[type=date], input[type=time], input[type=number]) { width: auto; min-height: 38px; padding: 4px 12px; border-radius: 19px; text-align: center; font-variant-numeric: tabular-nums; }
+.form-row input[type=number] { width: 84px; }
+.form-row input::-webkit-date-and-time-value { text-align: center; }
+.form-row select { width: auto; max-width: 70%; padding-inline: 4px; background: none; color: var(--sub); text-align: right; text-align-last: right; }
+.form-row input[type=checkbox] {
+  -webkit-appearance: none; appearance: none; width: 52px; height: 31px; border-radius: 16px; cursor: pointer;
+  background: radial-gradient(circle at 15.5px 50%, #fff 13px, transparent 13.5px) var(--line);
+}
+.form-row input[type=checkbox]:checked { background: radial-gradient(circle at 36.5px 50%, #fff 13px, transparent 13.5px) var(--accent); }
+[data-dark] .form-row input[type=checkbox]:checked { background: radial-gradient(circle at 36.5px 50%, var(--on-accent) 13px, transparent 13.5px) var(--accent); }
+.form-hint { margin: -12px 16px 18px; }
+.repeat > .chips { padding: 4px 0 12px; }
+.repeat > .hint { padding-bottom: 12px; }
+.repeat-note { padding: 14px 0; }
+.form-remove { width: 100%; min-height: 52px; border: 0; border-radius: 18px; }
 
 .pair.even > * { flex: 1; min-width: 0; }
 .pair.even + .pair.even { margin-bottom: 14px; }
@@ -242,7 +271,7 @@ body:not(.two) .todo-head { padding-left: 4px; }
 .week-now { position: absolute; inset-inline: 0; height: 2px; background: var(--danger); pointer-events: none; }
 .week-drop { position: absolute; inset-inline: 1px; height: var(--hour); padding: 3px 7px; border: 2px dashed var(--accent); border-radius: 7px; background: var(--soft); color: var(--accent); font-size: 13px; font-weight: 600; pointer-events: none; }
 .event-drop { z-index: 1; overflow: hidden; padding-block: 0; white-space: nowrap; }
-.week-event { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.week-event, .week-day { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .week-event.picked { z-index: 1; touch-action: none; box-shadow: 0 0 0 2px var(--accent), 0 4px 14px rgb(0 0 0 / .25); }
 .week-event.dragging { opacity: .45; }
 .week-event.dragging ~ .week-handle { opacity: 0; } /* 動かしている間は、点線の枠だけを見せます。 */
