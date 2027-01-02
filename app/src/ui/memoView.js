@@ -34,7 +34,7 @@ export function mountMemoView(container) {
     const memos = listMemos();
     const empty = loading ? 'メモを読み込んでいます…' : 'メモはまだありません。';
     body.replaceChildren(
-      h('button', { type: 'button', class: 'primary memo-new', onclick: () => show(createMemo(), true) }, '＋ 新しいメモ'),
+      h('div', { class: 'memo-head' }, h('button', { type: 'button', class: 'primary memo-new', onclick: () => show(createMemo(), true) }, '＋ 新しいメモ')),
       memos.length
         ? h('ul', { class: 'rows' }, memos.map((item) => h('li', {},
           h('button', { type: 'button', class: 'event', onclick: () => open(item) },

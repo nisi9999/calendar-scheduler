@@ -18,7 +18,7 @@ export function mountSideEvents(container, { onModeChange }) {
     onModeChange();
   } }, label));
   container.append(h('div', { class: 'side-events' },
-    h('div', { class: 'switcher', role: 'group', 'aria-label': '予定の表示' }, buttons), body));
+    h('div', { class: 'stick' }, h('div', { class: 'switcher', role: 'group', 'aria-label': '予定の表示' }, buttons)), body));
   let screen;
 
   function show() {
