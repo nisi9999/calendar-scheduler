@@ -128,7 +128,11 @@ export function mountMemoView(container) {
       const url = URL.createObjectURL(blob);
       const done = () => URL.revokeObjectURL(url);
       button.prepend(h('img', { src: url, alt: '', onload: done, onerror: done }));
-    }).catch(() => { button.prepend(h('span', { class: 'sub' }, '表示できません')); });
+    }).catch(() => {
+      button.prepend(h('span', { class: 'sub' }, '表示できません'));
+      // 通信が戻ったあと、次に画面を更新するときに読み直します。
+      if (editor?.memo === memo) editor.photos.dataset.shown = '';
+    });
     return button;
   }
 
