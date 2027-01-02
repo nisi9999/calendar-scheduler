@@ -312,6 +312,29 @@ main > .side-events .week { height: 100%; }
 .memo-body .hint { margin-bottom: 8px; }
 .memo-title { flex: none; margin-bottom: 8px; font-weight: 600; }
 .memo-body .memo-text { flex: 1; min-height: 240px; resize: none; line-height: 1.7; background: var(--card); }
+/* 写真は本文の下に横へ並べ、多いときは横に送ります。 */
+.memo-photos { flex: none; display: flex; gap: 8px; margin-top: 10px; padding-bottom: 4px; overflow-x: auto; }
+.memo-photos:empty { display: none; }
+.memo-photo, .memo-photo-add { position: relative; flex: none; width: 76px; height: 76px; padding: 0; overflow: hidden; }
+.memo-photo img { width: 100%; height: 100%; object-fit: cover; }
+.memo-photo .sub { font-size: 11px; }
+.memo-waiting { position: absolute; inset: auto 0 0; background: var(--warn-bg); color: var(--warn); font-size: 11px; font-weight: 600; line-height: 1.7; }
+.memo-photo-add { flex-direction: column; gap: 0; border-style: dashed; color: var(--sub); font-size: 13px; line-height: 1.4; }
+.memo-photo-add span { font-size: 22px; }
+.memo-photo-add input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.memo-photo-add:focus-within { outline: 3px solid var(--accent); outline-offset: -3px; }
+.photo-sheet { max-width: 720px; }
+.photo-large { max-height: 62dvh; overflow: auto; border-radius: 12px; background: var(--bg); text-align: center; }
+.photo-large button { display: block; width: 100%; padding: 0; border: 0; background: none; }
+.photo-large img { display: block; max-width: 100%; max-height: 62dvh; margin: 0 auto; }
+.photo-large.zoomed button { width: 220%; }
+.photo-large.zoomed img { width: 100%; max-height: none; }
+.checking .photo-large { max-height: 34dvh; }
+.checking .photo-large:not(.zoomed) img { max-height: 34dvh; }
+.photo-result textarea { height: 30dvh; min-height: 120px; margin-top: 6px; resize: none; line-height: 1.7; }
+.photo-sheet .hint:not(:empty) { margin-top: 10px; }
+.photo-buttons { flex-wrap: wrap; margin-top: 14px; }
+.photo-buttons .primary { flex: 1 0 100%; }
 /* 1画面のときは「＋予定」用の余白が要らないので、その分も書く場所に使います。 */
 main:has(> .memo-view .memo-bar) { padding-bottom: calc(var(--tabs-height) + 16px); }
 

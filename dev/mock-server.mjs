@@ -62,11 +62,14 @@ notion.add('旅行の持ち物', ['充電器', '着替え 2日分', '', '# 駅�
 globalThis.fetch = notion.fetch;
 const memoEnv = { NOTION_TOKEN: 'notion-token', NOTION_MEMO_SOURCE: SOURCE, SESSIONS: { get: async () => (sessionValid ? 'dev' : null) } };
 let memoOffline = false;
+let photoText = '設備点検のお知らせ\r\n日時: 1月18日 (月) 13時30分~16時ごろ\r\n場所: 3階 北側廊下および給湯室'; // 写真から読み取れたことにする文字
+let documents = 0; // 読み取り用に作られて、まだ消えていないドキュメントの数
 
-async function memoApi(request, url, text) {
+async function memoApi(request, url, content) {
   if (memoOffline) return [502, { error: 'notion_unavailable' }];
-  const headers = { Authorization: `Session ${'0'.repeat(64)}` };
-  const response = await handle(new Request(url, { method: request.method, headers, body: text || undefined }), memoEnv);
+  const headers = { Authorization: `Session ${'0'.repeat(64)}`, 'Content-Type': request.headers['content-type'] ?? 'text/plain' };
+  const response = await handle(new Request(url, { method: request.method, headers, body: content.length ? content : undefined }), memoEnv);
+  if (response.headers.get('Content-Type')?.startsWith('image/')) return [200, Buffer.from(await response.arrayBuffer()), { 'Content-Type': 'image/jpeg' }];
   return [response.status, response.status === 204 ? null : await response.json()];
 }
 
@@ -159,9 +162,9 @@ function sheetsApi(method, url, body) {
   return [200, {}];
 }
 
-async function route(request, url, body, text) {
+async function route(request, url, body, content) {
   const { pathname } = url;
-  if (/^\/memos(\/|$)/.test(pathname)) return memoApi(request, url, text);
+  if (/^\/memos(\/|$)/.test(pathname)) return memoApi(request, url, content);
   if (pathname === '/__dev/claude') { // Claudeが予定を足し、シートでTo Doを完了にしたことにします。
     events[ME].push({ id: 'byClaude', summary: '牛乳を買う', description: 'csTodoId:t1', ...timed(2, '15:00', 2, '16:00'), ...mine });
     return [200, {}];
@@ -174,6 +177,16 @@ async function route(request, url, body, text) {
     await fetch(`https://api.notion.com/v1/blocks/${notion.pages.get(id).blocks[0].id}`, { method: 'PATCH', headers: { Authorization: 'Bearer notion-token' }, body: JSON.stringify(paragraph(line)) });
     return [200, {}];
   }
+  if (pathname === '/__dev/memo-photo') { // Notion側で写真を付けたメモを作ったことにします。
+    const id = notion.add(url.searchParams.get('title'), [paragraph('前の行'), notion.addFile('a.jpg', new Blob([content], { type: 'image/jpeg' })), paragraph('後の行')]);
+    return [200, { id, types: notion.pages.get(id).blocks.map((b) => b.type) }];
+  }
+  if (pathname === '/__dev/memo-blocks') return [200, notion.pages.get(url.searchParams.get('id')).blocks.map((b) => b.type)];
+  if (pathname === '/__dev/photo-text') { photoText = url.searchParams.get('text'); return [200, {}]; }
+  if (pathname === '/__dev/documents') return [200, { documents }];
+  if (pathname === '/upload/files') { documents++; await new Promise((r) => { setTimeout(r, 400); }); return [200, { id: 'DOC' }]; }
+  if (pathname === '/drive/files/DOC') { documents--; return [204]; }
+  if (pathname === '/drive/files/DOC/export') return [200, Buffer.from(`\ufeff________________\r\n\r\n${photoText}`), { 'Content-Type': 'text/plain' }];
   if (pathname === '/auth/start') { sessionValid = true; return [302, null, { Location: '/#session=dev' }]; }
   if (pathname === '/token') return sessionValid ? [200, { access_token: 'dev', expires_in: 3600 }] : [401, { error: 'relogin' }];
   if (pathname === '/logout') return [204];
@@ -189,18 +202,19 @@ async function route(request, url, body, text) {
   return null;
 }
 
-const config = `export const WORKER_URL = ''; export const CALENDAR_API = '/calendar'; export const DRIVE_API = '/drive'; export const SHEETS_API = '/sheets';`;
+const config = `export const WORKER_URL = ''; export const CALENDAR_API = '/calendar'; export const DRIVE_API = '/drive'; export const DRIVE_UPLOAD_API = '/upload'; export const SHEETS_API = '/sheets';`;
 
 createServer(async (request, response) => {
   const url = new URL(request.url, `http://localhost:${PORT}`);
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
-  const text = Buffer.concat(chunks).toString();
-  const result = await route(request, url, text ? JSON.parse(text) : undefined, text);
+  const content = Buffer.concat(chunks);
+  const isJson = request.headers['content-type']?.startsWith('application/json');
+  const result = await route(request, url, isJson && content.length ? JSON.parse(content) : undefined, content);
   if (result) {
     const [status, body, headers = {}] = result;
     response.writeHead(status, { 'Content-Type': 'application/json', ...headers });
-    response.end(body ? JSON.stringify(body) : undefined);
+    response.end(Buffer.isBuffer(body) ? body : body ? JSON.stringify(body) : undefined);
     return;
   }
   const path = url.pathname === '/' ? '/index.html' : url.pathname;

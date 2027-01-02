@@ -32,7 +32,7 @@ export function mountSettingsView(container) {
   const askLogout = async () => {
     const count = unsavedCount();
     const note = count
-      ? `まだNotionに保存できていないメモが${count}件あり、ログアウトすると消えます。`
+      ? `まだNotionに保存できていないメモが${count}件あり、ログアウトすると写真も含めて消えます。`
       : '予定・To Do・メモそのものは消えません。';
     if (!(await confirmDialog(`ログアウトしますか？\n${note}`, { ok: 'ログアウト', danger: count > 0 }))) return;
     await logout();

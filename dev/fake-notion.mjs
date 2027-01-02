@@ -112,8 +112,14 @@ export function fakeNotion() {
     return json(200, owner.blocks[index]);
   }
 
+  /** Notionに直接付けた写真を作ります。 */
+  function addFile(name, blob) {
+    const id = newId();
+    uploads.set(id, { name, blob });
+    return { type: 'image', image: { type: 'file_upload', file_upload: { id } } };
+  }
   const lines = (id) => pages.get(id).blocks.map((b) => (b[b.type].rich_text ?? []).map((t) => t.plain_text).join(''));
-  return { fetch, pages, calls, uploads, fail, add, lines };
+  return { fetch, pages, calls, uploads, fail, add, addFile, lines };
 }
 
 export const paragraph = (content) => ({ type: 'paragraph', paragraph: { rich_text: content ? [{ text: { content } }] : [] } });
